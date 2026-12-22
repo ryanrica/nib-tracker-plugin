@@ -35,6 +35,18 @@ public interface NibTrackerConfig extends Config
 		return "";
 	}
 
+	@ConfigItem(
+		keyName = "siteSends",
+		name = "Routes and bank tags from the website",
+		description = "Show the places and gear setups you press Send to RuneLite on in Nib Tracker. Asks Nib Tracker for them when you click back into RuneLite. Needs Sync to Nib Tracker on.",
+		warning = WARNING,
+		position = 2
+	)
+	default boolean siteSends()
+	{
+		return false;
+	}
+
 	@ConfigSection(
 		name = "What to send",
 		description = "Turn off anything you don't want synced",

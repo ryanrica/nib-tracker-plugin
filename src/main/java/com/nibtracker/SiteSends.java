@@ -1,0 +1,358 @@
+package com.nibtracker;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import javax.inject.Inject;
+import javax.inject.Singleton;
+import lombok.ToString;
+import lombok.extern.slf4j.Slf4j;
+import net.runelite.api.coords.WorldPoint;
+import net.runelite.api.events.FocusChanged;
+import net.runelite.client.callback.ClientThread;
+import net.runelite.client.eventbus.Subscribe;
+import net.runelite.client.util.Text;
+
+/**
+ * What the player pressed "Send to RuneLite" on in Nib Tracker: a place to travel to, or a gear setup for the bank. Off
+ * unless the player turns it on. It asks when the player clicks back into RuneLite, logs in or presses Check now, never on
+ * a timer, and sends nothing but the plugin key and the ids it already has. Client thread, apart from where noted.
+ */
+@Slf4j
+@Singleton
+class SiteSends
+{
+	private static final long GAP_MS = 10_000;
+	private static final int MAX_NAME = 80;
+	private static final int MAX_ITEMS = 80;
+	/* The bank's cells a setup may fill, eight to a row. */
+	private static final int MAX_CELL = 399;
+
+	/** One thing sent, checked: a route has a place, a setup has its cells (bank cell to item id). */
+	static final class Send
+	{
+		final String id;
+		final String name;
+		final WorldPoint place;
+		final Map<Integer, Integer> cells;
+
+		private Send(String id, String name, WorldPoint place, Map<Integer, Integer> cells)
+		{
+			this.id = id;
+			this.name = name;
+			this.place = place;
+			this.cells = cells;
+		}
+	}
+
+	/** What the panel shows: the names of what's held (null when none) and a note about the last check. */
+	@ToString
+	static final class Shown
+	{
+		final String route;
+		final String setup;
+		final String note;
+
+		Shown(String route, String setup, String note)
+		{
+			this.route = route;
+			this.setup = setup;
+			this.note = note;
+		}
+	}
+
+	private final NibTrackerApi api;
+	private final NibTrackerConfig config;
+	private final ScheduledExecutorService executor;
+	private final SentRoute route;
+	private final SentSetup setup;
+
+	@Inject
+	private ClientThread clientThread;
+
+	private BooleanSupplier playing = () -> false;
+	private Consumer<String> say = msg -> { };
+	private Consumer<Shown> panel = shown -> { };
+
+	/* The key this was switched on with, or null while it's off: a change starts it afresh. */
+	private String onWith;
+	private long askedAt;
+	private boolean asking;
+	private ScheduledFuture<?> later;
+	/* The last id of each kind, so the server doesn't send it again. */
+	private final Map<Boolean, String> have = new LinkedHashMap<>();
+	private String routeName;
+	private String setupName;
+	private String note = "";
+
+	@Inject
+	SiteSends(NibTrackerApi api, NibTrackerConfig config, ScheduledExecutorService executor, SentRoute route, SentSetup setup)
+	{
+		this.api = api;
+		this.config = config;
+		this.executor = executor;
+		this.route = route;
+		this.setup = setup;
+	}
+
+	/** {@code panel} gets what to show, or null while the switch is off. */
+	void start(BooleanSupplier playing, Consumer<String> say, Consumer<Shown> panel)
+	{
+		this.playing = playing;
+		this.say = say;
+		this.panel = panel;
+		onWith = key();
+		askedAt = 0;
+		asking = false;
+		show();
+	}
+
+	void stop()
+	{
+		forget();
+		onWith = null;
+	}
+
+	/** One of the plugin's settings changed. */
+	void settingsChanged()
+	{
+		String key = key();
+		if (key == null ? onWith == null : key.equals(onWith))
+		{
+			return;
+		}
+		forget();
+		onWith = key;
+		show();
+		ask(true);
+	}
+
+	@Subscribe
+	public void onFocusChanged(FocusChanged e)
+	{
+		if (e.isFocused())
+		{
+			onClient(() -> ask(false));
+		}
+	}
+
+	void login()
+	{
+		ask(false);
+	}
+
+	void tick()
+	{
+		if (route.tick())
+		{
+			routeName = null;
+			show();
+		}
+	}
+
+	/** The panel's Check now. */
+	void check()
+	{
+		if (!playing.getAsBoolean())
+		{
+			note = "Log in first";
+			show();
+			return;
+		}
+		ask(true);
+	}
+
+	void clearRoute()
+	{
+		route.clear();
+		routeName = null;
+		show();
+	}
+
+	/** The panel's Show in bank: opens the setup now, or the next time the bank opens. */
+	void openSetup()
+	{
+		setup.open();
+	}
+
+	/** The key to ask with, or null when the player hasn't turned this on. */
+	private String key()
+	{
+		String key = config.pluginKey().trim();
+		return config.siteSends() && config.syncEnabled() && !key.isEmpty() ? key : null;
+	}
+
+	private void ask(boolean pressed)
+	{
+		String key = key();
+		if (key == null || asking || !playing.getAsBoolean())
+		{
+			return;
+		}
+		long wait = askedAt + GAP_MS - now();
+		if (!pressed && wait > 0)
+		{
+			if (later == null || later.isDone())
+			{
+				later = executor.schedule(() -> onClient(() -> ask(false)), wait, TimeUnit.MILLISECONDS);
+			}
+			return;
+		}
+		cancelLater();
+		askedAt = now();
+		asking = true;
+		api.sent(key, new ArrayList<>(have.values()), r -> onClient(() -> {
+			asking = false;
+			apply(r, pressed);
+		}));
+	}
+
+	void apply(JsonObject reply, boolean pressed)
+	{
+		if (key() == null)
+		{
+			return;
+		}
+		if (reply == null)
+		{
+			note = "Website not reached";
+		}
+		else if (!reply.has("ok") || !reply.get("ok").getAsBoolean())
+		{
+			note = reply.has("error") && "bad_key".equals(reply.get("error").getAsString()) ? "Check your plugin key" : "Website not reached";
+		}
+		else
+		{
+			List<Send> sends = parse(reply);
+			note = sends.isEmpty() && pressed ? "Nothing new" : "";
+			sends.forEach(this::take);
+		}
+		show();
+	}
+
+	private void take(Send s)
+	{
+		have.put(s.place != null, s.id);
+		if (s.place != null)
+		{
+			routeName = s.name;
+			say.accept(route.show(s.name, s.place)
+				? "Nib Tracker: showing the way to " + s.name + "."
+				: "Nib Tracker: " + s.name + " is marked on your world map. For a route to walk, add Shortest Path or Reimagined World Map from the Plugin Hub.");
+		}
+		else
+		{
+			setupName = s.name;
+			say.accept(setup.show(s.name, s.cells)
+				? "Nib Tracker: open your bank to see \"" + s.name + "\" laid out."
+				: "Nib Tracker: turn on RuneLite's Bank Tags plugin, then open your bank to see \"" + s.name + "\" laid out.");
+		}
+	}
+
+	private void forget()
+	{
+		cancelLater();
+		have.clear();
+		route.clear();
+		setup.clear();
+		routeName = null;
+		setupName = null;
+		note = "";
+	}
+
+	private void cancelLater()
+	{
+		if (later != null)
+		{
+			later.cancel(false);
+			later = null;
+		}
+	}
+
+	private void show()
+	{
+		panel.accept(onWith == null ? null : new Shown(routeName, setupName, note));
+	}
+
+	long now()
+	{
+		return System.currentTimeMillis();
+	}
+
+	/** Any thread. */
+	void onClient(Runnable r)
+	{
+		clientThread.invoke(r);
+	}
+
+	/** The sends in a reply that this version knows and that hold together; anything else is left out. */
+	static List<Send> parse(JsonObject reply)
+	{
+		JsonElement sends = reply.get("sends");
+		if (sends == null || !sends.isJsonArray())
+		{
+			return Collections.emptyList();
+		}
+		List<Send> out = new ArrayList<>();
+		for (JsonElement e : sends.getAsJsonArray())
+		{
+			try
+			{
+				Send s = e.isJsonObject() ? read(e.getAsJsonObject()) : null;
+				if (s != null)
+				{
+					out.add(s);
+				}
+			}
+			catch (RuntimeException ex)
+			{
+				log.debug("Nib Tracker sent something unreadable", ex);
+			}
+		}
+		return out;
+	}
+
+	private static Send read(JsonObject o)
+	{
+		String id = o.get("id").getAsString(), kind = o.get("kind").getAsString();
+		JsonObject d = o.getAsJsonObject("data");
+		String name = Text.removeTags(d.get("name").getAsString()).replaceAll("[<>]", "").trim();
+		name = name.substring(0, Math.min(name.length(), MAX_NAME));
+		if (name.isEmpty())
+		{
+			return null;
+		}
+		if ("route".equals(kind))
+		{
+			int x = d.get("x").getAsInt(), y = d.get("y").getAsInt(), plane = d.get("p").getAsInt();
+			boolean ok = x >= 0 && x < 16384 && y >= 0 && y < 16384 && plane >= 0 && plane < 4;
+			return ok ? new Send(id, name, new WorldPoint(x, y, plane), null) : null;
+		}
+		if ("setup".equals(kind))
+		{
+			JsonArray items = d.getAsJsonArray("items");
+			Map<Integer, Integer> cells = new LinkedHashMap<>();
+			for (JsonElement i : items)
+			{
+				int cell = i.getAsJsonArray().get(0).getAsInt(), item = i.getAsJsonArray().get(1).getAsInt();
+				if (cell < 0 || cell > MAX_CELL || item <= 0)
+				{
+					return null;
+				}
+				cells.put(cell, item);
+			}
+			return cells.isEmpty() || items.size() > MAX_ITEMS ? null : new Send(id, name, null, cells);
+		}
+		return null;
+	}
+}

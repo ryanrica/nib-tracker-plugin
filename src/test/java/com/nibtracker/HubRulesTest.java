@@ -113,7 +113,10 @@ public class HubRulesTest
 		String cfg = new String(Files.readAllBytes(Paths.get("src/main/java/com/nibtracker/NibTrackerConfig.java")), StandardCharsets.UTF_8);
 		String how = "A toggle that sends anything to a third-party server must be off by default and carry RuneLite's warning text word for word. " + HUB;
 		assertTrue(how, cfg.contains("String WARNING = \"This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers\";"));
-		Matcher m = Pattern.compile("keyName = \"syncEnabled\"[\\s\\S]*?warning = WARNING[\\s\\S]*?default boolean syncEnabled\\(\\)\\s*\\{\\s*return false;").matcher(cfg);
-		assertTrue(how, m.find());
+		for (String key : new String[]{"syncEnabled", "siteSends"})
+		{
+			Matcher m = Pattern.compile("keyName = \"" + key + "\",[^)]*?warning = WARNING[^)]*?\\)\\s*default boolean " + key + "\\(\\)\\s*\\{\\s*return false;").matcher(cfg);
+			assertTrue(key + ": " + how, m.find());
+		}
 	}
 }
