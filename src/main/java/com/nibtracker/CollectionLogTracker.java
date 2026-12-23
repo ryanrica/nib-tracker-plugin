@@ -68,7 +68,7 @@ class CollectionLogTracker
 			boolean got = w.getOpacity() == 0; // missing slots are drawn faded
 			JsonObject o = new JsonObject();
 			o.addProperty("id", id);
-			o.addProperty("name", itemManager.getItemComposition(id).getName());
+			o.addProperty("name", itemManager.getItemComposition(id).getMembersName());
 			o.addProperty("obtained", got);
 			o.addProperty("quantity", got ? Math.max(1, w.getItemQuantity()) : 0);
 			items.add(o);

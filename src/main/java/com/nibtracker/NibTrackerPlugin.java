@@ -380,7 +380,7 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 			value += price * s.getQuantity();
 			JsonObject it = new JsonObject();
 			it.addProperty("id", s.getId());
-			it.addProperty("name", itemManager.getItemComposition(s.getId()).getName());
+			it.addProperty("name", itemManager.getItemComposition(s.getId()).getMembersName());
 			it.addProperty("qty", s.getQuantity());
 			it.addProperty("price", price);
 			items.add(it);
