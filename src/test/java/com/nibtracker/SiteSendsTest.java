@@ -69,6 +69,9 @@ public class SiteSendsTest
 		}
 	};
 
+	private boolean there;
+	private String next;
+
 	private final SiteSends sends = new SiteSends(new NibTrackerApi(null, new Gson())
 	{
 		@Override
@@ -77,13 +80,25 @@ public class SiteSendsTest
 			asked.add(new ArrayList<>(have));
 			done.accept(answer == null ? null : json(answer));
 		}
-	}, config, executor, new SentRoute(null, null, null, null, null)
+	}, config, executor, new SentRoute(null, null, null, null, null, null, null, null)
 	{
 		@Override
-		boolean show(String name, WorldPoint to)
+		boolean show(String name, WorldPoint to, List<RouteSteps.Way> ways)
 		{
 			did.add("route " + name + " " + to.getX() + "," + to.getY() + "," + to.getPlane());
 			return planner;
+		}
+
+		@Override
+		boolean tick()
+		{
+			return there;
+		}
+
+		@Override
+		String next()
+		{
+			return next;
 		}
 
 		@Override
@@ -99,10 +114,16 @@ public class SiteSendsTest
 		}
 
 		@Override
-		boolean show(String name, Map<Integer, Integer> cells)
+		boolean show(String name, int icon, Map<Integer, Integer> cells)
 		{
-			did.add("setup " + name + " " + cells);
+			did.add("setup " + name + " " + icon + " " + cells);
 			return bankTags;
+		}
+
+		@Override
+		String tab()
+		{
+			return "vorkath";
 		}
 
 		@Override
@@ -219,9 +240,9 @@ public class SiteSendsTest
 		answer = reply(ROUTE, SETUP);
 		focus(true);
 		assertEquals("route Vorkath 2272,4054,0", did.get(0));
-		assertTrue(did.toString(), did.contains("setup vorkath ranged {0=11864, 4=385, 5=385}"));
+		assertTrue(did.toString(), did.contains("setup vorkath ranged 0 {0=11864, 4=385, 5=385}"));
 		assertTrue(did.toString(), did.contains("say Nib Tracker: showing the way to Vorkath."));
-		assertTrue(did.toString(), did.contains("say Nib Tracker: \"vorkath ranged\" is now a tag tab in your bank."));
+		assertTrue(did.toString(), did.contains("say Nib Tracker: \"vorkath ranged\" is in your bank as the tag tab \"vorkath\"."));
 		assertTrue(panel, panel.contains("Vorkath") && panel.contains("vorkath ranged"));
 		answer = reply();
 		sends.check();
@@ -251,6 +272,23 @@ public class SiteSendsTest
 		answer = reply();
 		sends.check();
 		assertEquals(Collections.singletonList("r1"), asked.get(1)); // and it doesn't come back
+	}
+
+	@Test
+	public void saysWhenYouAreThereAndWhatToDoNext()
+	{
+		answer = reply(ROUTE);
+		focus(true);
+		int before = did.size();
+		sends.tick();
+		assertEquals(before, did.size());
+		there = true;
+		next = "Torfinn's boat: He sails you to Ungael";
+		sends.tick();
+		next = null;
+		sends.tick();
+		assertEquals(Arrays.asList("say Nib Tracker: you're there. Torfinn's boat: He sails you to Ungael", "say Nib Tracker: you're there."), did.subList(before, did.size()));
+		assertFalse(panel, panel.contains("Vorkath"));
 	}
 
 	@Test
@@ -307,5 +345,25 @@ public class SiteSendsTest
 		SiteSends.Send s = SiteSends.parse(json(reply("{\"kind\":\"route\",\"id\":\"x\",\"data\":{\"name\":\"<html><img=1>Vor<kath\",\"x\":1,\"y\":1,\"p\":0}}"))).get(0);
 		assertEquals("Vorkath", s.name);
 		assertNull(s.cells);
+	}
+
+	@Test
+	public void takesTheBossesNameAndPictureForTheTab()
+	{
+		answer = reply(SETUP.replace("\"items\"", "\"tab\":\"Vor<b>kath\",\"icon\":21992,\"items\""));
+		focus(true);
+		assertTrue(did.toString(), did.contains("setup Vorkath 21992 {0=11864, 4=385, 5=385}"));
+	}
+
+	@Test
+	public void takesTheStepsToAPlace()
+	{
+		String way = "{\"n\":\"Fremennik sea boots\",\"x\":2643,\"y\":3675,\"p\":0,\"s\":[\"Run\",\"\",\"<col=ff0000>Board\"]}";
+		SiteSends.Send s = SiteSends.parse(json(reply(ROUTE.replace("\"p\":0}", "\"p\":0,\"ways\":[" + String.join(",", way, way, way, way) + "]}")))).get(0);
+		assertEquals(3, s.ways.size());
+		assertEquals("Fremennik sea boots", s.ways.get(0).name);
+		assertEquals(new WorldPoint(2643, 3675, 0), s.ways.get(0).land);
+		assertEquals(Arrays.asList("Run", "Board"), s.ways.get(0).steps);
+		assertEquals(0, SiteSends.parse(json(reply(ROUTE.replace("\"p\":0}", "\"p\":0,\"ways\":\"boots\"}")))).size());
 	}
 }

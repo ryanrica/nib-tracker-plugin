@@ -33,15 +33,14 @@ import net.runelite.client.util.Text;
 
 /**
  * A gear setup the player sent from the website, kept as a tag tab in their bank by RuneLite's own Bank Tags plugin: the
- * same tags, layout and tab its own Import tag tab makes. It only writes to tabs named as below, never to the player's
- * other tabs or items. Client thread only.
+ * same tags, layout and tab its own Import tag tab makes, named after the boss. It keeps a list of the tabs it made and
+ * writes to no other: where the player has a tab of that name already, this one gets another. Client thread only.
  */
 @Singleton
 class SentSetup
 {
-	/* The one tab each setup replaces, or the start of each setup's own. */
-	static final String ONE = "nib tracker";
-	static final String EACH = "nib ";
+	/* After a tab's name when the player has one of that name. */
+	private static final String OURS = " nib";
 	/* Where the website puts the weapon: the third row's first cell. */
 	private static final int WEAPON_CELL = 16;
 
@@ -60,6 +59,8 @@ class SentSetup
 	private boolean pending;
 	/* Tabs made with the bank open: Bank Tags saves its own copy of the list until the bank closes, so they join it then. */
 	private final Set<String> unlisted = new LinkedHashSet<>();
+	/* Replaced tabs, taken away as the bank closes for the same reason. */
+	private final Set<String> dropped = new LinkedHashSet<>();
 	private final Set<String> registered = new LinkedHashSet<>();
 
 	@Inject
@@ -79,7 +80,7 @@ class SentSetup
 	/** Looks after the tabs from other days too. */
 	void start()
 	{
-		tabs().stream().filter(t -> t.equals(ONE) || t.startsWith(EACH)).forEach(this::register);
+		mine().forEach(this::register);
 	}
 
 	void stop()
@@ -90,12 +91,27 @@ class SentSetup
 	}
 
 	/** Saves a setup as a tab and opens it with the bank. False when Bank Tags is off. */
-	boolean show(String name, Map<Integer, Integer> cells)
+	boolean show(String name, int icon, Map<Integer, Integer> cells)
 	{
-		tag = config.sentTabs() == NibTrackerConfig.SentTabs.EACH ? tabName(name) : ONE;
+		Set<String> mine = mine();
+		tag = freeName(tabName(name), mine);
+		boolean one = config.sentTabs() == NibTrackerConfig.SentTabs.ONE;
+		String last = config.sentTab();
+		if (one && !last.equals(tag) && mine.remove(last))
+		{
+			dropped.add(last);
+			unlisted.remove(last);
+		}
+		dropped.remove(tag);
+		mine.add(tag);
+		config.sentTabNames(Text.toCSV(mine));
+		if (one || last.equals(tag))
+		{
+			config.sentTab(one ? tag : "");
+		}
 		Layout layout = new Layout(tag);
 		cells.forEach((cell, item) -> layout.setItemAtPos(item, cell));
-		save(layout, cells.getOrDefault(WEAPON_CELL, cells.values().iterator().next()));
+		save(layout, icon > 0 ? icon : cells.getOrDefault(WEAPON_CELL, cells.values().iterator().next()));
 		register(tag);
 		unlisted.add(tag);
 		if (!bankOpen())
@@ -123,10 +139,37 @@ class SentSetup
 		pending = false;
 	}
 
-	/** A setup's own tab, in the characters Bank Tags allows. */
+	/** The last setup's tab, or null. */
+	String tab()
+	{
+		return tag;
+	}
+
+	/** A tab's name, in the characters Bank Tags allows. */
 	static String tabName(String name)
 	{
-		return Text.standardize(EACH + name.replaceAll("[</>:,]", "").replaceAll("\\s+", " ").trim());
+		String clean = Text.standardize(name.replaceAll("[</>:,]", "").replaceAll("\\s+", " ").trim());
+		return clean.isEmpty() ? "nib tracker" : clean;
+	}
+
+	/** The name, or another when the player has a tab or tags of that name. */
+	private String freeName(String name, Set<String> mine)
+	{
+		String free = name;
+		while (!mine.contains(free) && !dropped.contains(free) && taken(free))
+		{
+			free += OURS;
+		}
+		return free;
+	}
+
+	/** The tabs made here that the player still has. */
+	private Set<String> mine()
+	{
+		Set<String> mine = new LinkedHashSet<>(Text.fromCSV(config.sentTabNames()));
+		List<String> tabs = tabs();
+		mine.removeIf(t -> !tabs.contains(t) && !unlisted.contains(t));
+		return mine;
 	}
 
 	/* After Bank Tags has set up its tabs, as Inventory Setups does it. */
@@ -161,11 +204,18 @@ class SentSetup
 	{
 		List<String> tabs = new ArrayList<>(tabs());
 		unlisted.removeAll(tabs);
-		if (tabs.addAll(unlisted))
+		if (unlisted.isEmpty() && dropped.isEmpty())
 		{
-			saveTabs(tabs);
+			return;
 		}
+		// A replaced tab's place in the list goes to the one that replaces it.
+		int at = tabs.stream().filter(dropped::contains).findFirst().map(tabs::indexOf).orElse(tabs.size());
+		tabs.addAll(at, unlisted);
+		tabs.removeAll(dropped);
+		saveTabs(tabs);
+		dropped.forEach(this::drop);
 		unlisted.clear();
+		dropped.clear();
 	}
 
 	private void register(String tab)
@@ -212,6 +262,28 @@ class SentSetup
 		Arrays.stream(layout.getLayout()).filter(i -> i > 0).distinct().forEach(i -> tagManager.addTag(i, tag, false));
 		layoutManager.saveLayout(layout);
 		configManager.setConfiguration(BankTagsPlugin.CONFIG_GROUP, BankTagsPlugin.TAG_ICON_PREFIX + tag, icon);
+	}
+
+	/** Takes a replaced tab's items, layout and picture away. */
+	private void drop(String tab)
+	{
+		if (registered.remove(tab))
+		{
+			unregister(tab);
+		}
+		remove(tab);
+	}
+
+	void remove(String tab)
+	{
+		tagManager.removeTag(tab);
+		layoutManager.removeLayout(tab);
+		configManager.unsetConfiguration(BankTagsPlugin.CONFIG_GROUP, BankTagsPlugin.TAG_ICON_PREFIX + tab);
+	}
+
+	boolean taken(String tab)
+	{
+		return tabs().contains(tab) || !tagManager.getItemsForTag(tab).isEmpty();
 	}
 
 	List<String> tabs()

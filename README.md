@@ -89,15 +89,18 @@ code for the goal types it knows; nothing it receives is run.
 Turn on **Routes and bank tags from the website** in the plugin settings (it's off to begin with, and needs **Sync to Nib
 Tracker** on). Then press **Send to RuneLite** in Nib Tracker and click back into RuneLite:
 
-- **A place** gets a pin on your world map. If you have
+- **A place** shows as a box on the game screen, "The way to Vorkath": how far it is, the teleport to use (the first of the
+  website's that you carry, or the ones to choose from) and what to do from there. Alt-drag moves the box, Shift and
+  right-click clears it, and **Route steps on screen** turns it off. The place also gets a pin on your world map. If you have
   [Shortest Path](https://github.com/Skretzo/shortest-path) or
   [Reimagined World Map](https://github.com/Maiz19/reimagined-world-map) on, it plans the route from where you
   stand; without either, the game's hint arrow points at the place. With both on you see one route in game: Reimagined
-  World Map's, or Shortest Path's if you set that as its planner. The marks go when you arrive. A route ends at the way
-  in to a boss, never inside the fight.
+  World Map's, or Shortest Path's if you set that as its planner. The marks go when you arrive, and the chat says what to
+  do next. A route ends at the way in to a boss, never inside the fight.
 - **A gear setup** becomes a tag tab in your bank, through RuneLite's own **Bank Tags** plugin, and opens the next time your
-  bank is open. **Bank tag tabs** picks between one "nib tracker" tab that each new setup replaces and a tab for each setup
-  ("nib vorkath ranged"). They're ordinary tag tabs: change, rename or delete them as you like. Your other tabs aren't touched.
+  bank is open. It has the boss's name, with its pet as the picture. **Bank tag tabs** picks between one tab that each new
+  setup replaces and a tab for each boss. They're ordinary tag tabs: change, rename or delete them as you like. Your other
+  tabs aren't touched: if you already have one called "vorkath", ours is "vorkath nib".
 
 The Goals panel lists what you sent, with **Check now**, **Clear** for the route and **Show in bank** for the setup.
 

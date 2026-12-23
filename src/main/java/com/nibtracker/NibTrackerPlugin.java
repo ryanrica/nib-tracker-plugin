@@ -144,6 +144,9 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 	@Inject
 	private GoalOverlay goalOverlay;
 
+	@Inject
+	private RouteOverlay routeOverlay;
+
 	private NavigationButton goalsButton;
 
 	/** An event waiting to be sent, with the character and profile it belongs to. */
@@ -218,6 +221,8 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 			.build();
 		clientToolbar.addNavigation(goalsButton);
 		overlayManager.add(goalOverlay);
+		routeOverlay.onClear(() -> clientThread.invoke(sends::clearRoute));
+		overlayManager.add(routeOverlay);
 		ticker = executor.scheduleWithFixedDelay(this::tick, 2, 1, TimeUnit.SECONDS);
 		if (client.getGameState() == GameState.LOGGED_IN)
 		{
@@ -235,6 +240,7 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 		}
 		clientToolbar.removeNavigation(goalsButton);
 		overlayManager.remove(goalOverlay);
+		overlayManager.remove(routeOverlay);
 		goalsButton = null;
 		for (Object t : trackers())
 		{

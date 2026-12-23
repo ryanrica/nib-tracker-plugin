@@ -2,18 +2,23 @@ package com.nibtracker;
 
 import java.awt.image.BufferedImage;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import net.runelite.api.Client;
 import net.runelite.api.Player;
 import net.runelite.api.coords.WorldPoint;
+import net.runelite.api.gameval.InventoryID;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.events.PluginMessage;
+import net.runelite.client.game.ItemManager;
 import net.runelite.client.plugins.PluginManager;
 import net.runelite.client.ui.overlay.worldmap.WorldMapPoint;
 import net.runelite.client.ui.overlay.worldmap.WorldMapPointManager;
@@ -23,7 +28,8 @@ import net.runelite.client.util.ImageUtil;
  * A place the player sent from the website, shown in game. Shortest Path's message for other plugins (Reimagined World Map
  * listens to it too) asks them to plan the way there from where the player stands; without either, a hint arrow points at
  * it. A pin marks it on the world map either way. With both on, each would draw a route of its own, so only the one that
- * Reimagined World Map is set to plan with is drawn. Client thread only.
+ * Reimagined World Map is set to plan with is drawn. The website's steps for the way show in a box on the game screen.
+ * Client thread only.
  */
 @Singleton
 class SentRoute
@@ -44,8 +50,14 @@ class SentRoute
 	private final WorldMapPointManager mapPoints;
 	private final PluginManager pluginManager;
 	private final ConfigManager configManager;
+	private final ItemManager itemManager;
+	private final RouteOverlay overlay;
+	private final NibTrackerConfig config;
 
 	private WorldPoint to;
+	private RouteSteps steps;
+	/* What to do at the place the player last arrived at. */
+	private String next;
 	private WorldMapPoint pin;
 	/* Whether this plugin points the way itself, as no planner is on. */
 	private boolean arrow;
@@ -53,17 +65,21 @@ class SentRoute
 	private boolean quiet;
 
 	@Inject
-	SentRoute(Client client, EventBus eventBus, WorldMapPointManager mapPoints, PluginManager pluginManager, ConfigManager configManager)
+	SentRoute(Client client, EventBus eventBus, WorldMapPointManager mapPoints, PluginManager pluginManager, ConfigManager configManager,
+		ItemManager itemManager, RouteOverlay overlay, NibTrackerConfig config)
 	{
 		this.client = client;
 		this.eventBus = eventBus;
 		this.mapPoints = mapPoints;
 		this.pluginManager = pluginManager;
 		this.configManager = configManager;
+		this.itemManager = itemManager;
+		this.overlay = overlay;
+		this.config = config;
 	}
 
 	/** Shows the way to a place, in place of the last one. True when a map plugin is on to plan the route. */
-	boolean show(String name, WorldPoint place)
+	boolean show(String name, WorldPoint place, List<RouteSteps.Way> ways)
 	{
 		unmark();
 		to = place;
@@ -91,6 +107,8 @@ class SentRoute
 			ask.put("config", DRAWN.stream().collect(Collectors.toMap(k -> k, k -> false)));
 		}
 		eventBus.post(new PluginMessage(PLANNER, "path", ask));
+		steps = new RouteSteps(name, place, ways, arrow ? "Follow the yellow arrow, or the pin on your world map." : "Follow the route your map plugin draws.");
+		box();
 		return !arrow;
 	}
 
@@ -104,6 +122,7 @@ class SentRoute
 		WorldPoint me = here();
 		if (me != null && me.distanceTo(to) <= ARRIVED)
 		{
+			next = steps.last();
 			unmark();
 			if (quiet)
 			{
@@ -113,7 +132,14 @@ class SentRoute
 			return true;
 		}
 		point();
+		box();
 		return false;
+	}
+
+	/** What to do now, once tick() has said the player arrived: the website's last step, or null when it has none. */
+	String next()
+	{
+		return next;
 	}
 
 	void clear()
@@ -123,6 +149,30 @@ class SentRoute
 			unmark();
 			quiet = false;
 			eventBus.post(new PluginMessage(PLANNER, "clear"));
+		}
+	}
+
+	/* The steps on the game screen, unless the player turned them off. */
+	private void box()
+	{
+		if (!config.routeSteps())
+		{
+			box(null, null, null);
+			return;
+		}
+		WorldPoint me = here();
+		box(steps.name, steps.left(me), steps.lines(me, carried()));
+	}
+
+	void box(String name, String left, List<RouteSteps.Line> lines)
+	{
+		if (name == null)
+		{
+			overlay.hide();
+		}
+		else
+		{
+			overlay.show(name, left, lines);
 		}
 	}
 
@@ -142,6 +192,8 @@ class SentRoute
 			return;
 		}
 		mapPoints.remove(pin);
+		box(null, null, null);
+		steps = null;
 		if (arrow && client.hasHintArrow() && to.equals(client.getHintArrowPoint()))
 		{
 			client.clearHintArrow();
@@ -172,6 +224,18 @@ class SentRoute
 	{
 		Player me = client.getLocalPlayer();
 		return me == null ? null : WorldPoint.fromLocalInstance(client, me.getLocalLocation());
+	}
+
+	/** The names of what the player holds and wears. */
+	Collection<String> carried()
+	{
+		return Stream.of(InventoryID.INV, InventoryID.WORN)
+			.map(client::getItemContainer)
+			.filter(Objects::nonNull)
+			.flatMap(c -> Arrays.stream(c.getItems()))
+			.filter(i -> i.getId() > 0)
+			.map(i -> itemManager.getItemComposition(i.getId()).getName())
+			.collect(Collectors.toSet());
 	}
 
 	private static BufferedImage pinImage()

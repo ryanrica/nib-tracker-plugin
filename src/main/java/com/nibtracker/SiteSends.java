@@ -34,6 +34,10 @@ class SiteSends
 {
 	private static final long GAP_MS = 10_000;
 	private static final int MAX_NAME = 80;
+	private static final int MAX_TAB = 40;
+	private static final int MAX_STEP = 160;
+	private static final int MAX_WAYS = 3;
+	private static final int MAX_STEPS = 12;
 	private static final int MAX_ITEMS = 80;
 	/* The bank's cells a setup may fill, eight to a row. */
 	private static final int MAX_CELL = 399;
@@ -45,6 +49,11 @@ class SiteSends
 		final String name;
 		final WorldPoint place;
 		final Map<Integer, Integer> cells;
+		/* The website's teleports and steps to a place. */
+		List<RouteSteps.Way> ways = Collections.emptyList();
+		/* What to call a setup's tab, and the item to draw on it (0 for the weapon). */
+		String tab;
+		int icon;
 
 		private Send(String id, String name, WorldPoint place, Map<Integer, Integer> cells)
 		{
@@ -52,6 +61,7 @@ class SiteSends
 			this.name = name;
 			this.place = place;
 			this.cells = cells;
+			this.tab = name;
 		}
 	}
 
@@ -167,6 +177,8 @@ class SiteSends
 	{
 		if (route.tick())
 		{
+			String next = route.next();
+			say.accept("Nib Tracker: you're there." + (next == null ? "" : " " + next));
 			routeName = null;
 			show();
 		}
@@ -258,7 +270,7 @@ class SiteSends
 		if (s.place != null)
 		{
 			routeName = s.name;
-			say.accept(route.show(s.name, s.place)
+			say.accept(route.show(s.name, s.place, s.ways)
 				? "Nib Tracker: showing the way to " + s.name + "."
 				: "Nib Tracker: " + s.name + " is marked on your world map. For a route to walk, add Shortest Path or Reimagined World Map from the Plugin Hub.");
 		}
@@ -266,9 +278,9 @@ class SiteSends
 		{
 			setupName = s.name;
 			config.sentSetup(s.id);
-			say.accept(setup.show(s.name, s.cells)
-				? "Nib Tracker: \"" + s.name + "\" is now a tag tab in your bank."
-				: "Nib Tracker: \"" + s.name + "\" is saved as a bank tag tab. Turn on RuneLite's Bank Tags plugin to see it.");
+			say.accept(setup.show(s.tab, s.icon, s.cells)
+				? "Nib Tracker: \"" + s.name + "\" is in your bank as the tag tab \"" + setup.tab() + "\"."
+				: "Nib Tracker: \"" + s.name + "\" is saved as the bank tag tab \"" + setup.tab() + "\". Turn on RuneLite's Bank Tags plugin to see it.");
 		}
 	}
 
@@ -339,17 +351,21 @@ class SiteSends
 	{
 		String id = o.get("id").getAsString(), kind = o.get("kind").getAsString();
 		JsonObject d = o.getAsJsonObject("data");
-		String name = Text.removeTags(d.get("name").getAsString()).replaceAll("[<>]", "").trim();
-		name = name.substring(0, Math.min(name.length(), MAX_NAME));
+		String name = text(d.get("name"), MAX_NAME);
 		if (name.isEmpty())
 		{
 			return null;
 		}
 		if ("route".equals(kind))
 		{
-			int x = d.get("x").getAsInt(), y = d.get("y").getAsInt(), plane = d.get("p").getAsInt();
-			boolean ok = x >= 0 && x < 16384 && y >= 0 && y < 16384 && plane >= 0 && plane < 4;
-			return ok ? new Send(id, name, new WorldPoint(x, y, plane), null) : null;
+			WorldPoint place = place(d);
+			if (place == null)
+			{
+				return null;
+			}
+			Send s = new Send(id, name, place, null);
+			s.ways = d.has("ways") ? ways(d.getAsJsonArray("ways")) : s.ways;
+			return s;
 		}
 		if ("setup".equals(kind))
 		{
@@ -364,8 +380,55 @@ class SiteSends
 				}
 				cells.put(cell, item);
 			}
-			return cells.isEmpty() || items.size() > MAX_ITEMS ? null : new Send(id, name, null, cells);
+			if (cells.isEmpty() || items.size() > MAX_ITEMS)
+			{
+				return null;
+			}
+			Send s = new Send(id, name, null, cells);
+			String tab = d.has("tab") ? text(d.get("tab"), MAX_TAB) : "";
+			s.tab = tab.isEmpty() ? name : tab;
+			s.icon = d.has("icon") ? Math.max(0, d.get("icon").getAsInt()) : 0;
+			return s;
 		}
 		return null;
+	}
+
+	/** Plain text, no longer than it may be. */
+	private static String text(JsonElement e, int max)
+	{
+		String s = Text.removeTags(e.getAsString()).replaceAll("[<>]", "").trim();
+		return s.substring(0, Math.min(s.length(), max));
+	}
+
+	private static WorldPoint place(JsonObject d)
+	{
+		int x = d.get("x").getAsInt(), y = d.get("y").getAsInt(), plane = d.get("p").getAsInt();
+		boolean ok = x >= 0 && x < 16384 && y >= 0 && y < 16384 && plane >= 0 && plane < 4;
+		return ok ? new WorldPoint(x, y, plane) : null;
+	}
+
+	private static List<RouteSteps.Way> ways(JsonArray from)
+	{
+		List<RouteSteps.Way> out = new ArrayList<>();
+		for (JsonElement e : from)
+		{
+			JsonObject w = e.getAsJsonObject();
+			WorldPoint land = place(w);
+			String name = text(w.get("n"), MAX_NAME);
+			List<String> steps = new ArrayList<>();
+			for (JsonElement step : w.getAsJsonArray("s"))
+			{
+				String s = text(step, MAX_STEP);
+				if (!s.isEmpty() && steps.size() < MAX_STEPS)
+				{
+					steps.add(s);
+				}
+			}
+			if (land != null && !name.isEmpty() && out.size() < MAX_WAYS)
+			{
+				out.add(new RouteSteps.Way(name, land, steps));
+			}
+		}
+		return out;
 	}
 }
