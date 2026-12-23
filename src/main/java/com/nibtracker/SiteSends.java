@@ -114,13 +114,24 @@ class SiteSends
 		onWith = key();
 		askedAt = 0;
 		asking = false;
+		setup.start();
+		haveSetup();
 		show();
 	}
 
 	void stop()
 	{
 		forget();
+		setup.stop();
 		onWith = null;
+	}
+
+	private void haveSetup()
+	{
+		if (!config.sentSetup().isEmpty())
+		{
+			have.put(false, config.sentSetup());
+		}
 	}
 
 	/** One of the plugin's settings changed. */
@@ -132,6 +143,7 @@ class SiteSends
 			return;
 		}
 		forget();
+		haveSetup();
 		onWith = key;
 		show();
 		ask(true);
@@ -253,9 +265,10 @@ class SiteSends
 		else
 		{
 			setupName = s.name;
+			config.sentSetup(s.id);
 			say.accept(setup.show(s.name, s.cells)
-				? "Nib Tracker: open your bank to see \"" + s.name + "\" laid out."
-				: "Nib Tracker: turn on RuneLite's Bank Tags plugin, then open your bank to see \"" + s.name + "\" laid out.");
+				? "Nib Tracker: \"" + s.name + "\" is now a tag tab in your bank."
+				: "Nib Tracker: \"" + s.name + "\" is saved as a bank tag tab. Turn on RuneLite's Bank Tags plugin to see it.");
 		}
 	}
 

@@ -92,11 +92,12 @@ Tracker** on). Then press **Send to RuneLite** in Nib Tracker and click back int
 - **A place** gets a pin on your world map. If you have
   [Shortest Path](https://github.com/Skretzo/shortest-path) or
   [Reimagined World Map](https://github.com/Maiz19/reimagined-world-map) on, it plans the route from where you
-  stand; without either, the game's hint arrow points at the place. The marks go when you arrive. A route ends at the way
+  stand; without either, the game's hint arrow points at the place. With both on you see one route in game: Reimagined
+  World Map's, or Shortest Path's if you set that as its planner. The marks go when you arrive. A route ends at the way
   in to a boss, never inside the fight.
-- **A gear setup** opens laid out in your bank, through RuneLite's own **Bank Tags** plugin, the next time your bank is open.
-  It uses one tag of its own and doesn't change yours. To keep a setup as a tab, use **Copy** in Nib Tracker and import it
-  from the bank's tag tab menu.
+- **A gear setup** becomes a tag tab in your bank, through RuneLite's own **Bank Tags** plugin, and opens the next time your
+  bank is open. **Bank tag tabs** picks between one "nib tracker" tab that each new setup replaces and a tab for each setup
+  ("nib vorkath ranged"). They're ordinary tag tabs: change, rename or delete them as you like. Your other tabs aren't touched.
 
 The Goals panel lists what you sent, with **Check now**, **Clear** for the route and **Show in bank** for the setup.
 

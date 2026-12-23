@@ -1,5 +1,6 @@
 package com.nibtracker;
 
+import lombok.RequiredArgsConstructor;
 import net.runelite.client.config.Config;
 import net.runelite.client.config.ConfigGroup;
 import net.runelite.client.config.ConfigItem;
@@ -45,6 +46,46 @@ public interface NibTrackerConfig extends Config
 	default boolean siteSends()
 	{
 		return false;
+	}
+
+	@RequiredArgsConstructor
+	enum SentTabs
+	{
+		ONE("One, replaced each time"),
+		EACH("One for each setup");
+
+		private final String label;
+
+		@Override
+		public String toString()
+		{
+			return label;
+		}
+	}
+
+	@ConfigItem(
+		keyName = "sentTabs",
+		name = "Bank tag tabs",
+		description = "Where a gear setup from the website goes in your bank: one \"nib tracker\" tab that each new setup replaces, or a tab of its own for each setup (\"nib vorkath ranged\")",
+		position = 3
+	)
+	default SentTabs sentTabs()
+	{
+		return SentTabs.ONE;
+	}
+
+	/* The last setup kept as a tab, so a restart doesn't write it again over the player's own changes. */
+	String SENT_SETUP = "sentSetup";
+
+	@ConfigItem(keyName = SENT_SETUP, name = "", description = "", hidden = true)
+	default String sentSetup()
+	{
+		return "";
+	}
+
+	@ConfigItem(keyName = SENT_SETUP, name = "", description = "", hidden = true)
+	default void sentSetup(String id)
+	{
 	}
 
 	@ConfigSection(

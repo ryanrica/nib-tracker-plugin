@@ -34,7 +34,7 @@ public class SiteSendsTest
 	private boolean on = true, sync = true, playing = true, planner = true, bankTags = true;
 	private String key = "btk_test";
 	private long now = 1_000_000;
-	private String panel;
+	private String panel, kept = "";
 
 	private final NibTrackerConfig config = new NibTrackerConfig()
 	{
@@ -55,6 +55,18 @@ public class SiteSendsTest
 		{
 			return key;
 		}
+
+		@Override
+		public String sentSetup()
+		{
+			return kept;
+		}
+
+		@Override
+		public void sentSetup(String id)
+		{
+			kept = id;
+		}
 	};
 
 	private final SiteSends sends = new SiteSends(new NibTrackerApi(null, new Gson())
@@ -65,7 +77,7 @@ public class SiteSendsTest
 			asked.add(new ArrayList<>(have));
 			done.accept(answer == null ? null : json(answer));
 		}
-	}, config, executor, new SentRoute(null, null, null, null)
+	}, config, executor, new SentRoute(null, null, null, null, null)
 	{
 		@Override
 		boolean show(String name, WorldPoint to)
@@ -79,8 +91,13 @@ public class SiteSendsTest
 		{
 			did.add("clear route");
 		}
-	}, new SentSetup(null, null, null, null, null, null)
+	}, new SentSetup(null, null, null, null, null, null, null, null)
 	{
+		@Override
+		void start()
+		{
+		}
+
 		@Override
 		boolean show(String name, Map<Integer, Integer> cells)
 		{
@@ -204,7 +221,7 @@ public class SiteSendsTest
 		assertEquals("route Vorkath 2272,4054,0", did.get(0));
 		assertTrue(did.toString(), did.contains("setup vorkath ranged {0=11864, 4=385, 5=385}"));
 		assertTrue(did.toString(), did.contains("say Nib Tracker: showing the way to Vorkath."));
-		assertTrue(did.toString(), did.contains("say Nib Tracker: open your bank to see \"vorkath ranged\" laid out."));
+		assertTrue(did.toString(), did.contains("say Nib Tracker: \"vorkath ranged\" is now a tag tab in your bank."));
 		assertTrue(panel, panel.contains("Vorkath") && panel.contains("vorkath ranged"));
 		answer = reply();
 		sends.check();
@@ -246,9 +263,9 @@ public class SiteSendsTest
 		assertTrue(did.contains("clear route") && did.contains("clear setup"));
 		assertEquals("off", panel);
 		on = true;
-		sends.settingsChanged(); // switched back on: asks straight away, for everything
+		sends.settingsChanged(); // switched back on: asks straight away, for all but the setup, which is a tab already
 		assertEquals(2, asked.size());
-		assertEquals(Collections.emptyList(), asked.get(1));
+		assertEquals(Collections.singletonList("s1"), asked.get(1));
 	}
 
 	@Test

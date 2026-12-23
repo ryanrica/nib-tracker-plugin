@@ -7,7 +7,14 @@ import static org.junit.Assert.assertTrue;
 
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 import net.runelite.api.Client;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.eventbus.EventBus;
@@ -25,7 +32,8 @@ public class SentRouteTest
 	private final List<WorldMapPoint> pins = new ArrayList<>();
 	private WorldPoint arrow;
 	private WorldPoint me = new WorldPoint(3200, 3200, 0);
-	private boolean planner = true;
+	private final Set<String> on = new HashSet<>(Collections.singletonList("Shortest Path"));
+	private final Map<String, String> settings = new HashMap<>();
 
 	private final Client client = (Client) Proxy.newProxyInstance(getClass().getClassLoader(), new Class[]{Client.class}, (p, m, args) -> {
 		switch (m.getName())
@@ -65,12 +73,18 @@ public class SentRouteTest
 		{
 			pins.remove(p);
 		}
-	}, null)
+	}, null, null)
 	{
 		@Override
-		boolean plannerOn()
+		boolean on(String plugin)
 		{
-			return planner;
+			return on.contains(plugin);
+		}
+
+		@Override
+		String setting(String key)
+		{
+			return settings.get(key);
 		}
 
 		@Override
@@ -87,16 +101,60 @@ public class SentRouteTest
 		assertEquals(1, posted.size());
 		assertEquals("shortestpath", posted.get(0).getNamespace());
 		assertEquals("path", posted.get(0).getName());
-		assertEquals(java.util.Collections.singletonMap("target", VORKATH), posted.get(0).getData());
+		assertEquals(Collections.singletonMap("target", VORKATH), posted.get(0).getData());
 		assertEquals(1, pins.size());
 		assertEquals("Vorkath", pins.get(0).getTooltip());
 		assertNull(arrow); // the planner's own path is enough
 	}
 
+	private List<String> names()
+	{
+		return posted.stream().map(PluginMessage::getName).collect(Collectors.toList());
+	}
+
+	@Test
+	public void withBothMapPluginsOnOnlyReimaginedWorldMapDraws()
+	{
+		on.add("Reimagined World Map");
+		assertTrue(route.show("Vorkath", VORKATH));
+		Map<?, ?> config = (Map<?, ?>) posted.get(0).getData().get("config");
+		assertEquals(false, config.get("drawTiles"));
+		assertEquals(false, config.get("drawMap"));
+		assertEquals(false, config.get("showTransportInfo"));
+		assertEquals(VORKATH, posted.get(0).getData().get("target"));
+		me = VORKATH;
+		assertTrue(route.tick()); // or Shortest Path would go on drawing nothing
+		assertEquals(Arrays.asList("path", "clear"), names());
+	}
+
+	@Test
+	public void shortestPathDrawsAgainOnceReimaginedWorldMapIsOff()
+	{
+		on.add("Reimagined World Map");
+		route.show("Vorkath", VORKATH);
+		on.remove("Reimagined World Map");
+		route.show("Vorkath", VORKATH);
+		assertEquals(Arrays.asList("path", "clear", "path"), names());
+		assertFalse(posted.get(2).getData().containsKey("config"));
+	}
+
+	@Test
+	public void shortestPathDrawsWhenItPlansForReimaginedWorldMap()
+	{
+		on.add("Reimagined World Map");
+		settings.put("routePlanner", "SHORTEST_PATH");
+		route.show("Vorkath", VORKATH);
+		assertFalse(posted.get(0).getData().containsKey("config"));
+		settings.clear();
+		settings.put("routeFollowPlugins", "false"); // it wouldn't draw ours at all
+		route.show("Vorkath", VORKATH);
+		assertFalse(posted.get(1).getData().containsKey("config"));
+	}
+
 	@Test
 	public void pointsTheWayItselfWithoutAPlanner()
 	{
-		planner = false;
+		on.clear();
 		assertFalse(route.show("Vorkath", VORKATH));
 		assertEquals(VORKATH, arrow);
 		assertEquals(1, pins.size());
@@ -108,7 +166,7 @@ public class SentRouteTest
 	@Test
 	public void leavesTheGamesOwnArrowAlone()
 	{
-		planner = false;
+		on.clear();
 		arrow = new WorldPoint(1, 1, 0);
 		route.show("Vorkath", VORKATH);
 		assertEquals(new WorldPoint(1, 1, 0), arrow);
@@ -119,7 +177,7 @@ public class SentRouteTest
 	@Test
 	public void aNewPlaceReplacesTheLast()
 	{
-		planner = false;
+		on.clear();
 		route.show("Vorkath", VORKATH);
 		WorldPoint zulrah = new WorldPoint(2200, 3056, 0);
 		route.show("Zulrah", zulrah);
@@ -131,7 +189,7 @@ public class SentRouteTest
 	@Test
 	public void takesItsMarksDownOnArrival()
 	{
-		planner = false;
+		on.clear();
 		route.show("Vorkath", VORKATH);
 		me = null; // not in the world yet
 		assertFalse(route.tick());
