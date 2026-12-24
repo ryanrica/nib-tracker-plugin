@@ -25,14 +25,16 @@ import net.runelite.client.util.Text;
 
 /**
  * What the player pressed "Send to RuneLite" on in Nib Tracker: a place to travel to, or a gear setup for the bank. Off
- * unless the player turns it on. It asks when the player clicks back into RuneLite, logs in or presses Check now, never on
- * a timer, and sends nothing but the plugin key and the ids it already has. Client thread, apart from where noted.
+ * unless the player turns it on. It asks when the player comes back to RuneLite, logs in or presses Check now, never on a
+ * timer, and sends nothing but the plugin key and the ids it already has. Client thread, apart from where noted.
  */
 @Slf4j
 @Singleton
 class SiteSends
 {
-	private static final long GAP_MS = 10_000;
+	private static final long GAP_MS = 2_000;
+	/* Client ticks (20 ms) without a mouse move or key that count as having been away: five seconds. */
+	private static final int AWAY = 250;
 	private static final int MAX_NAME = 80;
 	private static final int MAX_TAB = 40;
 	private static final int MAX_STEP = 160;
@@ -102,6 +104,7 @@ class SiteSends
 	private String onWith;
 	private long askedAt;
 	private boolean asking;
+	private boolean away;
 	private ScheduledFuture<?> later;
 	/* The last id of each kind, so the server doesn't send it again. */
 	private final Map<Boolean, String> have = new LinkedHashMap<>();
@@ -177,8 +180,24 @@ class SiteSends
 		ask(false);
 	}
 
-	void tick()
+	/**
+	 * {@code idle} is how many client ticks ago the mouse last moved or a key was pressed. Moving again after a while asks too:
+	 * over a remote desktop RuneLite keeps the focus while the player is on the website, so no focus change comes.
+	 */
+	void tick(int idle)
 	{
+		if (idle >= AWAY)
+		{
+			away = true;
+		}
+		else if (away)
+		{
+			away = false;
+			if (now() - askedAt >= GAP_MS)
+			{
+				ask(false);
+			}
+		}
 		if (route.tick())
 		{
 			say.accept("Nib Tracker: " + route.arrived());

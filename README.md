@@ -90,8 +90,8 @@ Turn on **Routes and bank tags from the website** in the plugin settings (it's o
 Tracker** on). Then press **Send to RuneLite** in Nib Tracker and click back into RuneLite:
 
 - **A place** shows as a box on the game screen, "The way to Vorkath": how far it is, the teleport to use (the first of the
-  website's that you carry, or the ones to choose from) and what to do from there. Alt-drag moves the box, Shift and
-  right-click clears it, and **Route steps on screen** turns it off. The place also gets a pin on your world map. If you have
+  website's that you carry, or the ones to choose from) and what to do from there. The step you're on stands out, and
+  the ones behind you fade. Alt-drag moves the box, Shift and right-click clears it, and **Route steps on screen** turns it off. The place also gets a pin on your world map. If you have
   [Shortest Path](https://github.com/Skretzo/shortest-path) or
   [Reimagined World Map](https://github.com/Maiz19/reimagined-world-map) on, it plans the route from where you
   stand; without either, the game's hint arrow points at the place. Keep only one of the two on: with both, Reimagined
@@ -134,9 +134,10 @@ Only your own character's data, and only while **Sync to Nib Tracker** is on. Ea
 Every batch also says who you are: your name, which game mode you're on (normal, a league, Deadman), and a one-way id
 made from your account hash, so name changes and league profiles are kept apart.
 
-With **Routes and bank tags from the website** on, the plugin also asks Nib Tracker for what you sent when you click back
-into RuneLite (at most once every 10 seconds), log in, switch this on or press **Check now**. That request holds only your plugin key and which
-sends it already has, and nothing about your character or where it is.
+With **Routes and bank tags from the website** on, the plugin also asks Nib Tracker for what you sent when you come back to
+RuneLite (you click into it, or move the mouse or type again after five seconds away; at most once every 2 seconds), log in,
+switch this on or press **Check now**. That request holds only your plugin key and which sends it already has, and nothing
+about your character or where it is.
 
 It goes to Nib Tracker's site (nibtracker.com), screenshots included, linked to your
 Nib Tracker account by the plugin key. Revoke the key on the Account page at any time. See Nib Tracker's

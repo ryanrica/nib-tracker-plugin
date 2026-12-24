@@ -195,19 +195,41 @@ public class SiteSendsTest
 	}
 
 	@Test
-	public void clickingInAndOutAsksOnceEveryTenSeconds()
+	public void clickingInAndOutAsksOnceEveryTwoSeconds()
 	{
 		focus(true);
-		now += 3_000;
+		now += 500;
 		focus(true);
 		focus(true);
 		assertEquals(1, asked.size());
-		// The second click still gets its check, once the ten seconds are up.
+		// The second click still gets its check, once the two seconds are up.
 		assertEquals(1, executor.getQueue().size());
-		assertTrue(((java.util.concurrent.Delayed) executor.getQueue().peek()).getDelay(TimeUnit.MILLISECONDS) > 6_000);
-		now += 7_000;
+		assertTrue(((java.util.concurrent.Delayed) executor.getQueue().peek()).getDelay(TimeUnit.MILLISECONDS) > 1_000);
+		now += 1_500;
 		focus(true);
 		assertEquals(2, asked.size());
+	}
+
+	@Test
+	public void comingBackToTheGameAsksWithoutAFocusChange()
+	{
+		sends.tick(0); // playing
+		sends.tick(100); // two seconds of watching isn't leaving
+		sends.tick(10);
+		assertEquals(0, asked.size());
+		sends.tick(240);
+		sends.tick(270); // away on the website, in a window RuneLite can't see, such as over a remote desktop
+		assertEquals(0, asked.size());
+		sends.tick(5);
+		assertEquals(1, asked.size());
+		sends.tick(0);
+		assertEquals(1, asked.size());
+		now += 10_000;
+		sends.tick(300);
+		focus(true);
+		sends.tick(3); // the click that brought the window back
+		assertEquals(2, asked.size());
+		assertEquals(0, executor.getQueue().size());
 	}
 
 	@Test
@@ -280,11 +302,11 @@ public class SiteSendsTest
 		answer = reply(ROUTE);
 		focus(true);
 		int before = did.size();
-		sends.tick();
+		sends.tick(0);
 		assertEquals(before, did.size());
 		there = true;
 		next = "You're at Vorkath.";
-		sends.tick();
+		sends.tick(0);
 		assertEquals(Collections.singletonList("say Nib Tracker: You're at Vorkath."), did.subList(before, did.size()));
 		assertFalse(panel, panel.contains("Vorkath"));
 	}

@@ -321,7 +321,7 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 		{
 			return;
 		}
-		sends.tick();
+		sends.tick(Math.min(client.getMouseIdleTicks(), client.getKeyboardIdleTicks()));
 		long now = System.currentTimeMillis();
 		if (!xpGains.isEmpty() && now - xpBucketStart >= setting("xpBucketSeconds", 60) * 1000L)
 		{
