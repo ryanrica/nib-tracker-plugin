@@ -182,6 +182,14 @@ public class SentRouteTest
 	}
 
 	@Test
+	public void aRunThatEndsEarlyTakesItsPathOffTheMap()
+	{
+		route.show(new SentRun("a", "Herb run", Collections.singletonList(stop("Catherby", new WorldPoint(2813, 3463, 0)))));
+		assertTrue(route.nextStop()); // the player never got there, so the planner wouldn't clear it
+		assertEquals(Arrays.asList("path", "clear"), names());
+	}
+
+	@Test
 	public void aPlaceTakesTheRunsPlace()
 	{
 		route.show(new SentRun("a", "Herb run", Collections.singletonList(stop("Catherby", new WorldPoint(2813, 3463, 0)))));

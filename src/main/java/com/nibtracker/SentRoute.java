@@ -237,7 +237,7 @@ class SentRoute
 		{
 			arrived = run.name + " done.";
 			run = null;
-			hush();
+			clearPath(); // a run can end before the player gets to its last stop
 			unmark();
 			if (config.routeSteps())
 			{
@@ -304,8 +304,7 @@ class SentRoute
 		if (to != null)
 		{
 			unmark();
-			quiet = false;
-			eventBus.post(new PluginMessage(PLANNER, "clear"));
+			clearPath();
 		}
 	}
 
@@ -314,9 +313,14 @@ class SentRoute
 	{
 		if (quiet)
 		{
-			quiet = false;
-			eventBus.post(new PluginMessage(PLANNER, "clear"));
+			clearPath();
 		}
+	}
+
+	private void clearPath()
+	{
+		quiet = false;
+		eventBus.post(new PluginMessage(PLANNER, "clear"));
 	}
 
 	/* The steps on the game screen, unless the player turned them off. */
