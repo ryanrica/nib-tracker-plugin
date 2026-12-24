@@ -75,6 +75,8 @@ class RouteSteps
 	private final List<Way> ways;
 	private final List<RouteClick> clicks;
 	private final String unknown;
+	/* A farm run's stop: the website picked its one teleport, so it's named whether or not RuneLite sees it carried, and unnumbered. */
+	boolean picked;
 	private Way landed;
 	/* Which of that way's things to click is next, and whether the player has stood by it. */
 	private int next;
@@ -127,14 +129,14 @@ class RouteSteps
 		List<Line> out = new ArrayList<>();
 		for (int i = 0; i < all.size(); i++)
 		{
-			out.add(new Line((all.size() > 1 ? i + 1 + ". " : "") + all.get(i), i < now, i == now));
+			out.add(new Line((all.size() > 1 && !picked ? i + 1 + ". " : "") + all.get(i), i < now, i == now));
 		}
 		return out;
 	}
 
 	private Way carriedOf(Collection<String> carried)
 	{
-		return ways.stream().filter(w -> carries(w.name, carried)).findFirst().orElse(null);
+		return ways.stream().filter(w -> picked || carries(w.name, carried)).findFirst().orElse(null);
 	}
 
 	/** Notes which teleport the player used and how far along its way they are. */

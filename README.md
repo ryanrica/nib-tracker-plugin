@@ -100,6 +100,10 @@ Tracker** on). Then press **Send to RuneLite** in Nib Tracker and click back int
   plugin never clicks for you or changes your menus, and **Outline what to click** turns it off. The box stays until you're past
   the way in and the boss is in view (or just inside, for raids and wave fights), then turns green and says "You're at
   Vorkath". Everything is gone after that: a route ends at the way in to a boss, never inside the fight.
+- **A farm run** shows its stops one at a time in the same box: "Catherby, 1 of 6", the teleport and the way to the patch, then
+  what to pick and plant there and which stop comes next. It goes on by itself once every patch there is growing again (from
+  RuneLite's own Time Tracking plugin, so keep that on), or when you teleport away. Go to the stops in any order you like;
+  Shift and right-click the box for **Next stop** or **Clear**. A restart of RuneLite within half an hour of sending carries on where you were.
 - **A gear setup** becomes a tag tab in your bank, through RuneLite's own **Bank Tags** plugin, and opens the next time your
   bank is open. It has the boss's name, with its pet as the picture. **Bank tag tabs** picks between one tab that each new
   setup replaces and a tab for each boss. They're ordinary tag tabs: change, rename or delete them as you like. Your other
@@ -107,7 +111,7 @@ Tracker** on). Then press **Send to RuneLite** in Nib Tracker and click back int
 - **Your whole bank**, laid out on the website, becomes a few tag tabs in the same way, such as "most used", "gear" and
   "supplies", and opens on the first. Sending it again replaces those tabs only. Tag tabs never move anything in your real bank.
 
-The Goals panel lists what you sent, with **Check now**, **Clear** for the route and **Show in bank** for the setup and the bank.
+The Goals panel lists what you sent, with **Check now**, **Clear** for the route or farm run and **Show in bank** for the setup and the bank.
 
 ## What is sent
 

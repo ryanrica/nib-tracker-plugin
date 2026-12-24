@@ -28,6 +28,9 @@ public class SiteSendsTest
 	private static final String SETUP = "{\"kind\":\"setup\",\"id\":\"s1\",\"data\":{\"name\":\"vorkath ranged\",\"items\":[[0,11864],[4,385],[5,385]]}}";
 	private static final String BANK = "{\"kind\":\"bank\",\"id\":\"b1\",\"data\":{\"name\":\"Your bank\",\"tabs\":[{\"n\":\"Most <b>used\",\"i\":995,\"c\":\"995,,,385\"},{\"n\":\"Gear\",\"i\":11864,\"c\":\"11864\"}]}}";
 
+	private static final String STOP = "{\"n\":\"Cath<b>erby\",\"x\":2813,\"y\":3463,\"p\":0,\"way\":{\"n\":\"Camelot Teleport\",\"x\":2757,\"y\":3478,\"p\":0,\"s\":[\"Run east\"]},\"do\":[\"Herb: pick\"],\"at\":[[\"Catherby\",\"herb\"]]}";
+	private static final String RUN = "{\"kind\":\"run\",\"id\":\"n1\",\"data\":{\"name\":\"Herb run\",\"stops\":[" + STOP + "," + STOP.replace("Cath<b>erby", "Ardougne").replace("\"way\"", "\"was\"") + "]}}";
+
 	private final List<String> did = new ArrayList<>();
 	private final List<List<String>> asked = new ArrayList<>();
 	private final ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1);
@@ -35,7 +38,8 @@ public class SiteSendsTest
 	private boolean on = true, sync = true, playing = true, planner = true, bankTags = true;
 	private String key = "btk_test";
 	private long now = 1_000_000;
-	private String panel, kept = "", keptBank = "";
+	private String panel, kept = "", keptBank = "", keptRun = "";
+	private SentRun shown;
 
 	private final NibTrackerConfig config = new NibTrackerConfig()
 	{
@@ -70,6 +74,18 @@ public class SiteSendsTest
 		}
 
 		@Override
+		public String sentRun()
+		{
+			return keptRun;
+		}
+
+		@Override
+		public void sentRun(String progress)
+		{
+			keptRun = progress;
+		}
+
+		@Override
 		public String sentBank()
 		{
 			return keptBank;
@@ -100,6 +116,21 @@ public class SiteSendsTest
 		{
 			did.add("route " + name + " " + to.getX() + "," + to.getY() + "," + to.getPlane());
 			return planner;
+		}
+
+		@Override
+		boolean show(SentRun run)
+		{
+			shown = run;
+			did.add("run " + run.name + " at " + run.stop().name);
+			return planner;
+		}
+
+		@Override
+		boolean nextStop()
+		{
+			shown.skip();
+			return shown.over();
 		}
 
 		@Override
@@ -374,6 +405,71 @@ public class SiteSendsTest
 		on = true;
 		sends.settingsChanged(); // tabs already, so neither comes again
 		assertEquals(Arrays.asList("s1", "b1"), asked.get(2));
+	}
+
+	@Test
+	public void showsAFarmRunAndRemembersWhereItWas()
+	{
+		answer = reply(ROUTE, RUN);
+		focus(true);
+		assertEquals("say Nib Tracker: Herb run, stop 1 of 2: Catherby.", did.get(3));
+		assertTrue(panel, panel.contains("Herb run") && !panel.contains("Vorkath"));
+		sends.nextStop();
+		assertEquals("n1:10", keptRun);
+		restart();
+		assertEquals("run Herb run at Ardougne", did.get(did.size() - 2));
+		next = "Herb run done.";
+		sends.nextStop();
+		assertEquals("n1:11", keptRun);
+		assertEquals("say Nib Tracker: Herb run done.", did.get(did.size() - 1));
+		assertFalse(panel, panel.contains("Herb run"));
+		int before = did.size();
+		answer = reply(RUN);
+		restart();
+		assertTrue(did.subList(before, did.size()).toString(), did.stream().skip(before).noneMatch(s -> s.startsWith("run")));
+	}
+
+	@Test
+	public void aClearedOrReplacedRunStaysAway()
+	{
+		answer = reply(RUN);
+		focus(true);
+		sends.clearRoute();
+		assertEquals("n1:11", keptRun);
+		assertFalse(panel, panel.contains("Herb run"));
+		keptRun = "";
+		answer = reply(RUN, ROUTE);
+		restart();
+		assertEquals("n1:11", keptRun);
+		assertTrue(panel, panel.contains("Vorkath"));
+	}
+
+	/* The website hands everything out again to a RuneLite that has just started. */
+	private void restart()
+	{
+		on = false;
+		sends.settingsChanged();
+		on = true;
+		sends.settingsChanged();
+	}
+
+	@Test
+	public void takesARunsStops()
+	{
+		SentRun r = SiteSends.parse(json(reply(RUN))).get(0).run;
+		assertEquals(2, r.stops.size());
+		SentRun.Stop s = r.stops.get(0);
+		assertEquals("Catherby", s.name);
+		assertEquals(new WorldPoint(2813, 3463, 0), s.place);
+		assertEquals("Camelot Teleport", s.way.name);
+		assertEquals(Collections.singletonList("Herb: pick"), s.jobs);
+		assertEquals("herb", s.patches.get(0)[1]);
+		assertNull(r.stops.get(1).way);
+		for (String bad : new String[]{RUN.replace("2813", "\"x\""), RUN.replace("\"do\"", "\"done\""), RUN.replace("Ardougne", ""),
+			RUN.replace("\"herb\"]", "]"), "{\"kind\":\"run\",\"id\":\"x\",\"data\":{\"name\":\"a\",\"stops\":[]}}", "{\"kind\":\"run\",\"id\":\"x\",\"data\":{\"name\":\"a\"}}"})
+		{
+			assertEquals(bad, 0, SiteSends.parse(json(reply(bad))).size());
+		}
 	}
 
 	@Test

@@ -524,6 +524,12 @@ class GoalTracker
 		return FarmRows.merge(predictor.predict(farmingTracker.entries(), now), feedFarm);
 	}
 
+	/** Client thread. The patches as Time Tracking last saved them, for a farm run on the game screen; none before the tables are read. */
+	List<Routines.Patch> patches()
+	{
+		return predictor == null ? Collections.emptyList() : predictor.predict(farmingTracker.entries(), System.currentTimeMillis());
+	}
+
 	/** Whether farming is worked out here from Time Tracking: while linked and farming timers are on. */
 	private boolean localFarming()
 	{
