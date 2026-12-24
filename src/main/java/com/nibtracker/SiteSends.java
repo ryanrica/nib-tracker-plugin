@@ -25,14 +25,20 @@ import net.runelite.client.util.Text;
 
 /**
  * What the player pressed "Send to RuneLite" on in Nib Tracker: a place to travel to, or a gear setup for the bank. Off
- * unless the player turns it on. It asks when the player clicks back into RuneLite, logs in or presses Check now, never on
- * a timer, and sends nothing but the plugin key and the ids it already has. Client thread, apart from where noted.
+ * unless the player turns it on. The website says that something is waiting in the replies the plugin gets anyway; only then,
+ * or when the player comes back to RuneLite, logs in or presses Check now, does it ask, never on a timer. It sends nothing but
+ * the plugin key and the ids it already has. Client thread, apart from where noted.
  */
 @Slf4j
 @Singleton
 class SiteSends
 {
 	private static final long GAP_MS = 10_000;
+	/* A move of the mouse asks only when the website has said nothing for this long: more than the minute between batches of XP,
+	   so training costs it nothing. */
+	private static final long QUIET_MS = 75_000;
+	/* Client ticks (20 ms) without a mouse move or key that count as having been away: five seconds. */
+	private static final int AWAY = 250;
 	private static final int MAX_NAME = 80;
 	private static final int MAX_TAB = 40;
 	private static final int MAX_STEP = 160;
@@ -102,6 +108,10 @@ class SiteSends
 	private String onWith;
 	private long askedAt;
 	private boolean asking;
+	/* When the website last said whether something was waiting. */
+	private long heardAt;
+	private boolean away;
+	private boolean back;
 	private ScheduledFuture<?> later;
 	/* The last id of each kind, so the server doesn't send it again. */
 	private final Map<Boolean, String> have = new LinkedHashMap<>();
@@ -127,6 +137,9 @@ class SiteSends
 		this.panel = panel;
 		onWith = key();
 		askedAt = 0;
+		heardAt = 0;
+		away = false;
+		back = false;
 		asking = false;
 		setup.start();
 		haveSetup();
@@ -172,13 +185,51 @@ class SiteSends
 		}
 	}
 
+	/** Any thread. A reply to something else the plugin sent: it says whether a send is waiting. */
+	void heard(JsonObject reply)
+	{
+		if (reply != null && reply.has("waiting") && reply.get("waiting").isJsonPrimitive())
+		{
+			boolean waiting = reply.get("waiting").getAsBoolean();
+			onClient(() -> heard(waiting));
+		}
+	}
+
+	private void heard(boolean waiting)
+	{
+		heardAt = now();
+		back = false;
+		if (waiting)
+		{
+			fetch(false);
+		}
+	}
+
 	void login()
 	{
 		ask(false);
 	}
 
-	void tick()
+	/**
+	 * {@code idle} is how many client ticks ago the mouse last moved or a key was pressed. Moving again after a while asks too,
+	 * unless the website has just answered: over a remote desktop RuneLite keeps the focus while the player is on the website,
+	 * so no focus change comes.
+	 */
+	void tick(int idle)
 	{
+		if (idle >= AWAY)
+		{
+			away = true;
+		}
+		else if (away)
+		{
+			away = false;
+			back = true;
+		}
+		if (back && now() - Math.max(askedAt, heardAt) >= QUIET_MS)
+		{
+			fetch(false);
+		}
 		if (route.tick())
 		{
 			say.accept("Nib Tracker: " + route.arrived());
@@ -221,18 +272,24 @@ class SiteSends
 
 	private void ask(boolean pressed)
 	{
-		String key = key();
-		if (key == null || asking || !playing.getAsBoolean())
-		{
-			return;
-		}
 		long wait = askedAt + GAP_MS - now();
-		if (!pressed && wait > 0)
+		if (!pressed && wait > 0 && key() != null && !asking && playing.getAsBoolean())
 		{
 			if (later == null || later.isDone())
 			{
 				later = executor.schedule(() -> onClient(() -> ask(false)), wait, TimeUnit.MILLISECONDS);
 			}
+			return;
+		}
+		fetch(pressed);
+	}
+
+	private void fetch(boolean pressed)
+	{
+		back = false;
+		String key = key();
+		if (key == null || asking || !playing.getAsBoolean())
+		{
 			return;
 		}
 		cancelLater();

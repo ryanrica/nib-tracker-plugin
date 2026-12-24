@@ -65,6 +65,8 @@ class RouteSteps
 	private static final int LANDED = 20;
 	/* Further than this isn't a walk: another part of the map, or underground. */
 	private static final int FAR = 500;
+	/* Close enough to something to be using it, and further in a tick than anyone runs. */
+	private static final int BY = 5, STEP = 4;
 
 	private static final List<String> RING_STAFFS = Arrays.asList("dramen staff", "lunar staff");
 
@@ -72,8 +74,12 @@ class RouteSteps
 	private final WorldPoint to;
 	private final List<Way> ways;
 	private final List<RouteClick> clicks;
-	private final String follow;
+	private final String unknown;
 	private Way landed;
+	/* Which of that way's things to click is next, and whether the player has stood by it. */
+	private int next;
+	private boolean by;
+	private WorldPoint last;
 
 	/** {@code clicks} is what to click once there, and {@code follow} what to do when the website has no steps for the place. */
 	RouteSteps(String name, WorldPoint to, List<Way> ways, List<RouteClick> clicks, String follow)
@@ -82,20 +88,20 @@ class RouteSteps
 		this.name = name;
 		this.to = to;
 		this.ways = ways;
-		this.follow = follow;
+		unknown = follow;
 	}
 
-	/** The steps for a player standing at {@code me} with these items on them. */
+	/** The steps for a player standing at {@code me} with these items on them. Called once a tick, to follow them along the way. */
 	List<Line> lines(WorldPoint me, Collection<String> carried, Stage stage)
 	{
 		boolean walk = stage == Stage.WALK;
-		if (landed == null && me != null && walk)
+		if (walk && me != null)
 		{
-			landed = ways.stream().filter(w -> me.distanceTo(w.land) <= LANDED).findFirst().orElse(null);
+			follow(me, carried);
 		}
 		List<RouteClick> clicks = this.clicks;
 		List<String> before = new ArrayList<>();
-		Way way = landed != null ? landed : ways.stream().filter(w -> carries(w.name, carried)).findFirst().orElse(null);
+		Way way = landed != null ? landed : carriedOf(carried);
 		if (way != null)
 		{
 			before.add("Teleport: " + way.name);
@@ -105,23 +111,92 @@ class RouteSteps
 		else if (walk && !ways.isEmpty())
 		{
 			List<Line> out = new ArrayList<>();
-			out.add(new Line("Teleport with one of these:", false, false));
+			out.add(new Line("Teleport with one of these:", false, true));
 			ways.forEach(w -> out.add(new Line("- " + w.name, false, false)));
 			return out;
 		}
 		else if (walk || clicks.isEmpty())
 		{
-			before.add(follow);
+			before.add(unknown);
 		}
-		int now = walk ? -1 : clicks.isEmpty() ? before.size() - 1 : before.size() + Math.min(stage == Stage.INSIDE ? 1 : 0, clicks.size() - 1);
 		List<String> all = new ArrayList<>(before);
 		clicks.forEach(c -> all.add(c.say));
+		int now = walk ? landed == null ? 0 : 1 + stepsDone(landed)
+			: clicks.isEmpty() ? before.size() - 1 : before.size() + Math.min(stage == Stage.INSIDE ? 1 : 0, clicks.size() - 1);
+		now = Math.min(now, all.size() - 1);
 		List<Line> out = new ArrayList<>();
 		for (int i = 0; i < all.size(); i++)
 		{
-			out.add(new Line((all.size() > 1 ? i + 1 + ". " : "") + all.get(i), walk ? i == 0 && landed != null : i < now, i == now && way != null || i == now && !clicks.isEmpty()));
+			out.add(new Line((all.size() > 1 ? i + 1 + ". " : "") + all.get(i), i < now, i == now));
 		}
 		return out;
+	}
+
+	private Way carriedOf(Collection<String> carried)
+	{
+		return ways.stream().filter(w -> carries(w.name, carried)).findFirst().orElse(null);
+	}
+
+	/** Notes which teleport the player used and how far along its way they are. */
+	private void follow(WorldPoint me, Collection<String> carried)
+	{
+		WorldPoint was = last;
+		last = me;
+		boolean jumped = was != null && me.distanceTo(was) > STEP;
+		Way here = ways.stream().filter(w -> me.distanceTo(w.land) <= LANDED).findFirst().orElse(null);
+		boolean used = jumped && landed != null && next < landed.clicks.size() && was.distanceTo(landed.clicks.get(next).at) <= BY;
+		/* Another teleport, or one that takes them away again, starts the steps over. */
+		if (landed != null && jumped && !used && (here != null || me.distanceTo2D(to) > was.distanceTo2D(to)))
+		{
+			landed = null;
+		}
+		if (landed == null)
+		{
+			Way way = carriedOf(carried);
+			int walk = way == null || way.inside ? FAR : way.land.distanceTo(to);
+			boolean nearer = walk < FAR && me.distanceTo(to) <= walk;
+			landed = here != null ? here : nearer ? way : null;
+			next = 0;
+			by = false;
+			used = false;
+		}
+		if (landed == null)
+		{
+			return;
+		}
+		List<RouteClick> clicks = landed.clicks;
+		for (int i = clicks.size() - 1; i > next; i--)
+		{
+			if (me.distanceTo(clicks.get(i).at) <= 1)
+			{
+				next = i;
+				used = false;
+			}
+		}
+		if (next < clicks.size())
+		{
+			WorldPoint at = clicks.get(next).at, then = next + 1 < clicks.size() ? clicks.get(next + 1).at : to;
+			by |= me.distanceTo(at) <= BY;
+			int gap = at.distanceTo2D(then);
+			if (used || by && gap < FAR && me.distanceTo(then) <= gap - Math.min(2, gap))
+			{
+				next++;
+				by = false;
+			}
+		}
+	}
+
+	/** How many of a way's steps are behind the player: one each for what there is to click, or one for the same thing several times. */
+	private int stepsDone(Way way)
+	{
+		int step = 0;
+		for (int i = 1; i <= next; i++)
+		{
+			boolean again = i < way.clicks.size() && way.clicks.get(i).name.equals(way.clicks.get(i - 1).name) && way.clicks.get(i).option.equals(way.clicks.get(i - 1).option);
+			boolean written = step + 1 < way.steps.size() && way.steps.get(step + 1).equals(way.steps.get(step));
+			step += again && !written ? 0 : 1;
+		}
+		return step;
 	}
 
 	/** How far there is to go, as the crow flies. */

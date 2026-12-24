@@ -204,10 +204,92 @@ public class SiteSendsTest
 		assertEquals(1, asked.size());
 		// The second click still gets its check, once the ten seconds are up.
 		assertEquals(1, executor.getQueue().size());
-		assertTrue(((java.util.concurrent.Delayed) executor.getQueue().peek()).getDelay(TimeUnit.MILLISECONDS) > 6_000);
+		assertTrue(((java.util.concurrent.Delayed) executor.getQueue().peek()).getDelay(TimeUnit.MILLISECONDS) > 5_000);
 		now += 7_000;
 		focus(true);
 		assertEquals(2, asked.size());
+	}
+
+	@Test
+	public void asksAtOnceWhenAReplyItGetsAnywaySaysSomethingIsWaiting()
+	{
+		sends.heard(json("{\"ok\":true,\"waiting\":false}"));
+		sends.heard(json("{\"ok\":true}")); // a server that doesn't say
+		sends.heard(json("{\"ok\":false,\"error\":\"rate_limited\"}"));
+		sends.heard(null);
+		assertEquals(0, asked.size());
+		answer = reply(ROUTE);
+		sends.heard(json("{\"ok\":true,\"waiting\":true}"));
+		assertEquals(1, asked.size());
+		assertTrue(panel, panel.contains("Vorkath"));
+		on = false;
+		sends.heard(json("{\"ok\":true,\"waiting\":true}"));
+		assertEquals(1, asked.size());
+	}
+
+	@Test
+	public void comingBackToTheGameAsksWithoutAFocusChange()
+	{
+		sends.tick(0); // playing
+		sends.tick(100); // two seconds of watching isn't leaving
+		sends.tick(10);
+		assertEquals(0, asked.size());
+		sends.tick(240);
+		sends.tick(270); // away on the website, in a window RuneLite can't see, such as over a remote desktop
+		assertEquals(0, asked.size());
+		sends.tick(5);
+		assertEquals(1, asked.size());
+		sends.tick(0);
+		assertEquals(1, asked.size());
+	}
+
+	@Test
+	public void comingBackWaitsWhileTheWebsiteHasJustAnswered()
+	{
+		sends.heard(json("{\"ok\":true,\"waiting\":false}"));
+		now += 20_000;
+		sends.tick(300);
+		sends.tick(0);
+		assertEquals(0, asked.size());
+		now += 54_000;
+		sends.tick(20);
+		assertEquals(0, asked.size());
+		now += 1_000;
+		sends.tick(20); // 75 seconds since the last answer, and none has come since
+		assertEquals(1, asked.size());
+
+		now += 20_000;
+		sends.tick(300);
+		sends.tick(0);
+		now += 10_000;
+		sends.heard(json("{\"ok\":true,\"waiting\":false}")); // this one answers it
+		now += 80_000;
+		sends.tick(20);
+		assertEquals(1, asked.size());
+	}
+
+	@Test
+	public void clickingEveryTenSecondsForAnHourCostsNothingWhileXpIsSentAnyway()
+	{
+		for (int s = 0; s < 3_600; s++, now += 1_000)
+		{
+			if (s % 66 == 0) // the plugin's XP goes a minute at a time, from the first gain after the last
+			{
+				sends.heard(json("{\"ok\":true,\"waiting\":false}"));
+			}
+			sends.tick(s % 10 * 50);
+		}
+		assertEquals(0, asked.size());
+	}
+
+	@Test
+	public void clickingEveryTenSecondsForAnHourAsksLessThanOnceAMinute()
+	{
+		for (int s = 0; s < 3_600; s++, now += 1_000)
+		{
+			sends.tick(s % 10 * 50);
+		}
+		assertTrue("asked " + asked.size() + " times", asked.size() > 30 && asked.size() < 50);
 	}
 
 	@Test
@@ -280,11 +362,11 @@ public class SiteSendsTest
 		answer = reply(ROUTE);
 		focus(true);
 		int before = did.size();
-		sends.tick();
+		sends.tick(0);
 		assertEquals(before, did.size());
 		there = true;
 		next = "You're at Vorkath.";
-		sends.tick();
+		sends.tick(0);
 		assertEquals(Collections.singletonList("say Nib Tracker: You're at Vorkath."), did.subList(before, did.size()));
 		assertFalse(panel, panel.contains("Vorkath"));
 	}

@@ -44,7 +44,7 @@ public class RouteClickOverlayTest
 			@Override
 			public NPC byIndex(int i)
 			{
-				return npcs.get(i);
+				return i < npcs.size() ? npcs.get(i) : null;
 			}
 
 			@Override
@@ -93,7 +93,7 @@ public class RouteClickOverlayTest
 
 	private void npc(String name, int x, int y, String... actions)
 	{
-		npcs.add(of(NPC.class, "getName", name, "getWorldLocation", new WorldPoint(x, y, 0), "getLocalLocation", LocalPoint.fromWorld(view, x, y), "getTransformedComposition",
+		npcs.add(of(NPC.class, "getIndex", npcs.size(), "getName", name, "getWorldLocation", new WorldPoint(x, y, 0), "getLocalLocation", LocalPoint.fromWorld(view, x, y), "getTransformedComposition",
 			of(NPCComposition.class, "getName", name, "getActions", actions)));
 	}
 
@@ -131,6 +131,16 @@ public class RouteClickOverlayTest
 	{
 		npc("Torfinn", 2641, 3697, "Talk-to");
 		assertEquals(Collections.singletonList("npc null"), look(TORFINN));
+	}
+
+	@Test
+	public void letsGoOfSomeoneWhoIsGoneBeforeTheNextLook()
+	{
+		npc("Torfinn", 2641, 3697, "Talk-to", "Ungael");
+		look(TORFINN);
+		npcs.clear(); // the boat has left
+		assertEquals(Collections.emptyList(), overlay.outlined());
+		assertNull(overlay.render(null));
 	}
 
 	@Test

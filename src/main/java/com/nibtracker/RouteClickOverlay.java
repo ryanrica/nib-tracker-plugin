@@ -111,7 +111,13 @@ class RouteClickOverlay extends Overlay
 	/** What's outlined now, for the tests. */
 	List<String> outlined()
 	{
-		return found.stream().map(f -> (f.npc != null ? "npc " : "object " + f.object.getId() + " ") + f.option).collect(Collectors.toList());
+		return found.stream().filter(this::still).map(f -> (f.npc != null ? "npc " : "object " + f.object.getId() + " ") + f.option).collect(Collectors.toList());
+	}
+
+	/** Whether it can be drawn: someone can leave, or the map change, between two looks, and drawing them then fails. */
+	private boolean still(Found f)
+	{
+		return f.npc == null || client.getTopLevelWorldView().npcs().byIndex(f.npc.getIndex()) == f.npc;
 	}
 
 	private Found find(RouteClick c, WorldPoint at)
@@ -186,6 +192,10 @@ class RouteClickOverlay extends Overlay
 	{
 		for (Found f : found)
 		{
+			if (!still(f))
+			{
+				continue;
+			}
 			Point text;
 			if (f.npc != null)
 			{

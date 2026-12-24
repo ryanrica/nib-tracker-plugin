@@ -24,7 +24,8 @@ class RouteOverlay extends OverlayPanel
 	private static final Color NOW = new Color(0xFF, 0xC8, 0x3D);
 	private static final Color STEP = new Color(0xF2, 0xEF, 0xE6);
 	private static final Color THERE = new Color(0x6F, 0xE0, 0x8A);
-	private static final Color DONE = new Color(0x8A, 0x86, 0x7C);
+	private static final Color LABEL = new Color(0x8A, 0x86, 0x7C);
+	private static final Color DONE = new Color(0x74, 0x70, 0x68);
 
 	private volatile Runnable built;
 
@@ -47,7 +48,7 @@ class RouteOverlay extends OverlayPanel
 	{
 		built = () -> {
 			panelComponent.getChildren().add(TitleComponent.builder().text("The way to " + name).color(HEADING).build());
-			panelComponent.getChildren().add(LineComponent.builder().left("Distance").leftColor(DONE).right(left).rightColor(STEP).build());
+			panelComponent.getChildren().add(LineComponent.builder().left("Distance").leftColor(LABEL).right(left).rightColor(STEP).build());
 			for (RouteSteps.Line l : lines)
 			{
 				panelComponent.getChildren().add(LineComponent.builder().left(l.text).leftColor(l.done ? DONE : l.now ? NOW : STEP).build());

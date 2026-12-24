@@ -264,16 +264,16 @@ public class SentRouteTest
 		RouteSteps.Way lyre = new RouteSteps.Way("Enchanted lyre: Rellekka", new WorldPoint(2662, 3644, 0), Collections.singletonList("Run about 72 steps"));
 		WorldPoint boat = new WorldPoint(2640, 3697, 0);
 		route.show("Vorkath", boat, Arrays.asList(boots, lyre), RouteClick.End.NONE);
-		assertEquals("Vorkath Far away [Teleport with one of these:, - Fremennik sea boots, - Enchanted lyre: Rellekka]", box);
+		assertEquals("Vorkath Far away [> Teleport with one of these:, - Fremennik sea boots, - Enchanted lyre: Rellekka]", box);
 		carried = Arrays.asList("Shark", "Enchanted lyre(5)");
 		route.tick();
-		assertEquals("Vorkath Far away [1. Teleport: Enchanted lyre: Rellekka, 2. Run about 72 steps]", box);
+		assertEquals("Vorkath Far away [> 1. Teleport: Enchanted lyre: Rellekka, 2. Run about 72 steps]", box);
 		carried = Arrays.asList("Fremennik sea boots 4", "Enchanted lyre(5)");
 		route.tick();
-		assertEquals("Vorkath Far away [1. Teleport: Fremennik sea boots, 2. Run about 22 steps, 3. Torfinn's boat]", box);
+		assertEquals("Vorkath Far away [> 1. Teleport: Fremennik sea boots, 2. Run about 22 steps, 3. Torfinn's boat]", box);
 		me = new WorldPoint(2643, 3675, 0);
 		route.tick();
-		assertEquals("Vorkath 22 tiles [[x] 1. Teleport: Fremennik sea boots, 2. Run about 22 steps, 3. Torfinn's boat]", box);
+		assertEquals("Vorkath 22 tiles [[x] 1. Teleport: Fremennik sea boots, > 2. Run about 22 steps, 3. Torfinn's boat]", box);
 		steps = false;
 		route.tick();
 		assertNull(box);
@@ -292,14 +292,14 @@ public class SentRouteTest
 		route.show("Vorkath", VORKATH, Arrays.asList(boots, lyre), RouteClick.End.NONE);
 		me = new WorldPoint(2690, 3600, 0);
 		route.tick();
-		assertTrue(box, box.endsWith("[[x] 1. Teleport: Enchanted lyre: Rellekka, 2. Walk]"));
+		assertTrue(box, box.endsWith("[[x] 1. Teleport: Enchanted lyre: Rellekka, > 2. Walk]"));
 	}
 
 	@Test
 	public void theBoxShowsForAPlaceWithoutSteps()
 	{
 		route.show("Vorkath", VORKATH, Collections.emptyList(), RouteClick.End.NONE);
-		assertEquals("Vorkath Far away [Follow the route your map plugin draws.]", box);
+		assertEquals("Vorkath Far away [> Follow the route your map plugin draws.]", box);
 		on.clear();
 		route.show("Vorkath", VORKATH, Collections.emptyList(), RouteClick.End.NONE);
 		assertTrue(box, box.contains("arrow"));
@@ -325,7 +325,7 @@ public class SentRouteTest
 	public void staysUpPastTheBoatUntilTheBossIsInView()
 	{
 		toVorkath();
-		assertEquals("Vorkath Far away [1. Teleport: Fremennik sea boots, 2. Run about 22 steps, 3. Right-click Torfinn, then Ungael, 4. Climb over the ice chunks]", box);
+		assertEquals("Vorkath Far away [> 1. Teleport: Fremennik sea boots, 2. Run about 22 steps, 3. Right-click Torfinn, then Ungael, 4. Climb over the ice chunks]", box);
 		assertEquals(Arrays.asList(TORFINN, ICE), outlined);
 		me = BOAT;
 		assertFalse(route.tick());
@@ -374,7 +374,88 @@ public class SentRouteTest
 		RouteClick cave = new RouteClick("Cave", "Enter", new WorldPoint(3206, 3681, 0), "Enter the cave");
 		carried = Collections.singletonList("Games necklace(8)");
 		route.show("Corporeal Beast", new WorldPoint(3206, 3681, 0), Collections.singletonList(inside), new RouteClick.End(Collections.singletonList(cave), Collections.singletonList("Corporeal Beast")));
-		assertEquals("Corporeal Beast 481 tiles [1. Teleport: Games necklace: Corporeal Beast, 2. Lands inside, already past the cave]", box);
+		assertEquals("Corporeal Beast 481 tiles [> 1. Teleport: Games necklace: Corporeal Beast, 2. Lands inside, already past the cave]", box);
+	}
+
+	private static final RouteClick ROCKS_LOW = new RouteClick("Rocks", "Climb", new WorldPoint(2700, 3600, 0), null);
+	private static final RouteClick ROCKS_HIGH = new RouteClick("Rocks", "Climb", new WorldPoint(2700, 3604, 0), null);
+	private static final RouteClick TRAPDOOR = new RouteClick("Trapdoor", "Climb-down", new WorldPoint(2700, 3630, 0), null);
+	private static final WorldPoint LAIR = new WorldPoint(2720, 10030, 0);
+
+	private void toTheLair(String... said)
+	{
+		RouteSteps.Way glory = new RouteSteps.Way("Amulet of glory: Edgeville", new WorldPoint(2700, 3580, 0), Arrays.asList(said));
+		glory.clicks = Arrays.asList(ROCKS_LOW, ROCKS_HIGH, TRAPDOOR);
+		carried = Collections.singletonList("Amulet of glory(4)");
+		route.show("The lair", LAIR, Collections.singletonList(glory), RouteClick.End.NONE);
+	}
+
+	/** Goes there a run at a time, and says which line stands out. */
+	private String now(int x, int y)
+	{
+		if (Math.abs(me.getX() - x) < 50 && Math.abs(me.getY() - y) < 100)
+		{
+			while (me.getX() != x || me.getY() != y)
+			{
+				me = me.dx(Math.max(-2, Math.min(2, x - me.getX()))).dy(Math.max(-2, Math.min(2, y - me.getY())));
+				route.tick();
+			}
+		}
+		else
+		{
+			me = new WorldPoint(x, y, 0);
+			route.tick();
+		}
+		String from = box.substring(box.indexOf("> ") + 2);
+		return from.substring(0, from.indexOf('.'));
+	}
+
+	@Test
+	public void eachStepStandsOutInTurn()
+	{
+		toTheLair("Climb the rocks, 2 times", "Climb down the trapdoor", "Run about 60 steps");
+		assertTrue(box, box.contains("[> 1. Teleport"));
+		assertEquals("2", now(2700, 3581));
+		assertEquals("2", now(2700, 3599));
+		assertEquals("2", now(2700, 3602)); // between the two
+		assertEquals("3", now(2700, 3612));
+		assertEquals("3", now(2700, 3629));
+		assertEquals("4", now(2700, 10030));
+		assertTrue(box, box.contains("[x] 1. Teleport") && box.contains("[x] 2. Climb the rocks, 2 times, [x] 3. Climb down the trapdoor, > 4. Run"));
+	}
+
+	@Test
+	public void stepsWrittenOutOneByOneAreFollowedOneByOne()
+	{
+		toTheLair("Climb the rocks", "Climb the rocks", "Climb down the trapdoor", "Run about 60 steps");
+		now(2700, 3581);
+		assertEquals("2", now(2700, 3599));
+		assertEquals("3", now(2700, 3602));
+		assertEquals("4", now(2700, 3612));
+		assertEquals("4", now(2700, 3629));
+		assertEquals("5", now(2700, 10030));
+	}
+
+	@Test
+	public void teleportingAwayStartsTheStepsAgain()
+	{
+		toTheLair("Climb the rocks, 2 times", "Climb down the trapdoor", "Run about 60 steps");
+		now(2700, 3581);
+		assertEquals("3", now(2700, 3615));
+		assertEquals("1", now(3200, 3200));
+		assertEquals("2", now(2700, 3580));
+	}
+
+	@Test
+	public void aPlayerAlreadyNearerThanTheTeleportSkipsIt()
+	{
+		toVorkath();
+		me = new WorldPoint(2640, 3683, 0);
+		route.tick();
+		assertTrue(box, box.contains("[x] 1. Teleport: Fremennik sea boots, > 2. Run about 22 steps"));
+		me = new WorldPoint(2540, 3697, 0); // the boots would be quicker
+		toVorkath();
+		assertTrue(box, box.contains("> 1. Teleport"));
 	}
 
 	@Test
@@ -414,7 +495,7 @@ public class SentRouteTest
 		route.show("Chaos Fanatic", field, Collections.emptyList(), new RouteClick.End(Collections.emptyList(), Collections.singletonList("Chaos Fanatic")));
 		me = field;
 		assertFalse(route.tick()); // not back yet from its last death
-		assertEquals("Chaos Fanatic Nearly there [Follow the route your map plugin draws.]", box);
+		assertEquals("Chaos Fanatic Nearly there [> Follow the route your map plugin draws.]", box);
 		near.put("Chaos Fanatic", field);
 		assertTrue(route.tick());
 	}
