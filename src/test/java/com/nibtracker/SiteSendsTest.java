@@ -26,6 +26,7 @@ public class SiteSendsTest
 {
 	private static final String ROUTE = "{\"kind\":\"route\",\"id\":\"r1\",\"data\":{\"name\":\"Vorkath\",\"x\":2272,\"y\":4054,\"p\":0}}";
 	private static final String SETUP = "{\"kind\":\"setup\",\"id\":\"s1\",\"data\":{\"name\":\"vorkath ranged\",\"items\":[[0,11864],[4,385],[5,385]]}}";
+	private static final String BANK = "{\"kind\":\"bank\",\"id\":\"b1\",\"data\":{\"name\":\"Your bank\",\"tabs\":[{\"n\":\"Most <b>used\",\"i\":995,\"c\":\"995,,,385\"},{\"n\":\"Gear\",\"i\":11864,\"c\":\"11864\"}]}}";
 
 	private final List<String> did = new ArrayList<>();
 	private final List<List<String>> asked = new ArrayList<>();
@@ -34,7 +35,7 @@ public class SiteSendsTest
 	private boolean on = true, sync = true, playing = true, planner = true, bankTags = true;
 	private String key = "btk_test";
 	private long now = 1_000_000;
-	private String panel, kept = "";
+	private String panel, kept = "", keptBank = "";
 
 	private final NibTrackerConfig config = new NibTrackerConfig()
 	{
@@ -66,6 +67,18 @@ public class SiteSendsTest
 		public void sentSetup(String id)
 		{
 			kept = id;
+		}
+
+		@Override
+		public String sentBank()
+		{
+			return keptBank;
+		}
+
+		@Override
+		public void sentBank(String id)
+		{
+			keptBank = id;
 		}
 	};
 
@@ -118,6 +131,19 @@ public class SiteSendsTest
 		{
 			did.add("setup " + name + " " + icon + " " + cells);
 			return bankTags;
+		}
+
+		@Override
+		boolean showBank(List<Tab> tabs)
+		{
+			tabs.forEach(t -> did.add("bank " + t.name + " " + t.icon + " " + Arrays.toString(t.cells)));
+			return bankTags;
+		}
+
+		@Override
+		int bankTabs()
+		{
+			return 2;
 		}
 
 		@Override
@@ -333,6 +359,24 @@ public class SiteSendsTest
 	}
 
 	@Test
+	public void laysOutAWholeBankOnceBesideABossesGear()
+	{
+		answer = reply(SETUP, BANK);
+		focus(true);
+		assertTrue(did.toString(), did.containsAll(Arrays.asList("bank Most used 995 [995, 0, 0, 385]", "bank Gear 11864 [11864]")));
+		assertTrue(did.toString(), did.contains("say Nib Tracker: your bank is laid out in 2 tag tabs."));
+		assertTrue(panel, panel.contains("vorkath ranged") && panel.contains("2 tag tabs"));
+		answer = reply();
+		sends.check();
+		assertEquals(new ArrayList<>(Arrays.asList("s1", "b1")), asked.get(1));
+		on = false;
+		sends.settingsChanged();
+		on = true;
+		sends.settingsChanged(); // tabs already, so neither comes again
+		assertEquals(Arrays.asList("s1", "b1"), asked.get(2));
+	}
+
+	@Test
 	public void saysWhichPluginIsMissing()
 	{
 		planner = false;
@@ -412,6 +456,11 @@ public class SiteSendsTest
 			"{\"kind\":\"setup\",\"id\":\"x\",\"data\":{\"name\":\"a\",\"items\":[[400,385]]}}",
 			"{\"kind\":\"setup\",\"id\":\"x\",\"data\":{\"name\":\"a\",\"items\":[[0]]}}",
 			"{\"kind\":\"setup\",\"id\":\"x\",\"data\":{\"name\":\"a\",\"items\":\"385\"}}",
+			"{\"kind\":\"bank\",\"id\":\"x\",\"data\":{\"name\":\"a\"}}",
+			"{\"kind\":\"bank\",\"id\":\"x\",\"data\":{\"name\":\"a\",\"tabs\":[]}}",
+			"{\"kind\":\"bank\",\"id\":\"x\",\"data\":{\"name\":\"a\",\"tabs\":[{\"n\":\"Gear\",\"i\":995,\"c\":\",,\"}]}}",
+			"{\"kind\":\"bank\",\"id\":\"x\",\"data\":{\"name\":\"a\",\"tabs\":[{\"n\":\"Gear\",\"i\":995,\"c\":\"995,x\"}]}}",
+			"{\"kind\":\"bank\",\"id\":\"x\",\"data\":{\"name\":\"a\",\"tabs\":[{\"n\":\"Gear\",\"i\":995,\"c\":\"995\"},{\"n\":\"\",\"i\":995,\"c\":\"995\"}]}}",
 			"\"route\"", "null"})
 		{
 			assertEquals(bad, 0, SiteSends.parse(json(reply(bad))).size());

@@ -221,7 +221,8 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 		collectionLog.start(this);
 		GoalsPanel panel = new GoalsPanel(itemManager, skillIconManager);
 		goals.start(this, panel);
-		panel.onSends(() -> clientThread.invoke(sends::check), () -> clientThread.invoke(sends::clearRoute), () -> clientThread.invoke(sends::openSetup));
+		panel.onSends(() -> clientThread.invoke(sends::check), () -> clientThread.invoke(sends::clearRoute), () -> clientThread.invoke(sends::openSetup),
+			() -> clientThread.invoke(sends::openBank));
 		clientThread.invoke(() -> sends.start(this::active, this::chatInColour, shown -> SwingUtilities.invokeLater(() -> panel.showSends(shown))));
 		goalsButton = NavigationButton.builder()
 			.tooltip("Nib Tracker goals")

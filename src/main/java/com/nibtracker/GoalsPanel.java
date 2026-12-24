@@ -296,6 +296,7 @@ class GoalsPanel extends PluginPanel
 	private Runnable onCheckSends = () -> { };
 	private Runnable onClearRoute = () -> { };
 	private Runnable onOpenSetup = () -> { };
+	private Runnable onOpenBank = () -> { };
 	private final Bar overall = new Bar(3);
 	/* The picked view's name under the tabs, as the tabs are icons. */
 	private final JLabel viewName = new JLabel();
@@ -500,11 +501,12 @@ class GoalsPanel extends PluginPanel
 		repaint();
 	}
 
-	void onSends(Runnable check, Runnable clearRoute, Runnable openSetup)
+	void onSends(Runnable check, Runnable clearRoute, Runnable openSetup, Runnable openBank)
 	{
 		onCheckSends = check;
 		onClearRoute = clearRoute;
 		onOpenSetup = openSetup;
+		onOpenBank = openBank;
 	}
 
 	/** What the player sent from the website: the place and the gear setup, or null while that's switched off. */
@@ -514,7 +516,7 @@ class GoalsPanel extends PluginPanel
 		sends.setVisible(shown != null);
 		if (shown != null)
 		{
-			boolean none = shown.route == null && shown.setup == null;
+			boolean none = shown.route == null && shown.setup == null && shown.bank == null;
 			sends.add(sendRow(null, !shown.note.isEmpty() ? shown.note : none ? "Nothing sent yet" : "Sent from the website",
 				"Check now", "Look for a place or gear setup you just sent", () -> onCheckSends.run()));
 			if (shown.route != null)
@@ -524,6 +526,10 @@ class GoalsPanel extends PluginPanel
 			if (shown.setup != null)
 			{
 				sends.add(sendRow("Gear", shown.setup, "Show in bank", "Lay it out in your bank, now or the next time you open it", () -> onOpenSetup.run()));
+			}
+			if (shown.bank != null)
+			{
+				sends.add(sendRow("Bank", shown.bank, "Show in bank", "Open its first tab, now or the next time you open your bank", () -> onOpenBank.run()));
 			}
 		}
 		stackHeader();

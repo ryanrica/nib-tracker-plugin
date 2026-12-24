@@ -22,7 +22,7 @@ public class SentSetupTest
 	private final List<String> did = new ArrayList<>();
 	private boolean bankOpen;
 	private boolean bankTags = true;
-	private String active, mine = "", last = "";
+	private String active, mine = "", last = "", bank = "";
 	private final List<String> tagged = new ArrayList<>();
 	private List<String> tabs = new ArrayList<>(Arrays.asList("herbs"));
 	private NibTrackerConfig.SentTabs sentTabs = NibTrackerConfig.SentTabs.ONE;
@@ -92,6 +92,18 @@ public class SentSetupTest
 		public void sentTab(String name)
 		{
 			last = name;
+		}
+
+		@Override
+		public String sentBankTabs()
+		{
+			return bank;
+		}
+
+		@Override
+		public void sentBankTabs(String names)
+		{
+			bank = names;
 		}
 	})
 	{
@@ -315,6 +327,93 @@ public class SentSetupTest
 		assertEquals(null, active);
 		openBank();
 		assertEquals("vorkath", active);
+	}
+
+	private static List<SentSetup.Tab> wholeBank(String... names)
+	{
+		List<SentSetup.Tab> tabs = new ArrayList<>();
+		for (String name : names)
+		{
+			tabs.add(new SentSetup.Tab(name, 995, new int[]{995, 0, 385}));
+		}
+		return tabs;
+	}
+
+	@Test
+	public void aWholeBankIsATabForEachPartAndOpensOnTheFirst()
+	{
+		assertTrue(setup.showBank(wholeBank("Most used", "Gear", "Not used")));
+		assertEquals("save most used [995, -1, 385] 995", did.get(0));
+		assertEquals(Arrays.asList("herbs", "most used", "gear", "not used"), tabs);
+		assertEquals(3, setup.bankTabs());
+		openBank();
+		assertEquals("most used", active);
+		closeBank();
+		openBank();
+		assertEquals(null, active);
+		setup.openBank();
+		assertEquals("most used", active);
+	}
+
+	@Test
+	public void theNextWholeBankReplacesOnlyTheLastOnesTabs()
+	{
+		setup.show("Vorkath", 1, gear());
+		setup.showBank(wholeBank("Most used", "Gear", "Not used"));
+		did.clear();
+		setup.showBank(wholeBank("Most used", "Gear", "Skilling"));
+		assertEquals(Arrays.asList("herbs", "vorkath", "skilling", "most used", "gear"), sorted(tabs, "herbs", "vorkath", "skilling", "most used", "gear"));
+		assertFalse(tabs.contains("not used"));
+		assertTrue(did.toString(), did.contains("remove not used"));
+		assertFalse(did.toString(), did.contains("remove vorkath") || did.contains("remove gear"));
+		setup.show("Zulrah", 1, gear()); // a boss still takes the last boss's place, not the bank's
+		assertFalse(tabs.contains("vorkath"));
+		assertTrue(tabs.containsAll(Arrays.asList("most used", "gear", "skilling", "zulrah")));
+	}
+
+	private static List<String> sorted(List<String> tabs, String... as)
+	{
+		assertEquals(as.length, tabs.size());
+		assertTrue(tabs.toString(), tabs.containsAll(Arrays.asList(as)));
+		return Arrays.asList(as);
+	}
+
+	@Test
+	public void aWholeBankNeverWritesToAnotherTab()
+	{
+		tabs = new ArrayList<>(Arrays.asList("herbs", "gear"));
+		setup.show("Skilling", 1, gear()); // a tab made here, but by something else
+		did.clear();
+		setup.showBank(wholeBank("Gear", "Skilling", "Gear"));
+		assertEquals(Arrays.asList("herbs", "gear", "skilling", "gear nib", "skilling nib", "gear nib nib"), tabs);
+		assertTrue(did.toString(), did.stream().noneMatch(d -> d.startsWith("save gear [") || d.startsWith("save skilling [")));
+		setup.showBank(wholeBank("Gear", "Skilling"));
+		assertEquals(Arrays.asList("herbs", "gear", "skilling", "gear nib", "skilling nib"), tabs);
+		setup.show("Gear", 1, gear()); // and a boss's gear never takes the bank's
+		assertEquals("gear nib nib", setup.tab());
+	}
+
+	@Test
+	public void aWholeBankSentWithTheBankOpenJoinsTheListAsItCloses()
+	{
+		setup.showBank(wholeBank("Most used", "Gear"));
+		openBank();
+		setup.showBank(wholeBank("Most used", "Supplies"));
+		assertEquals("most used", active);
+		assertEquals(Arrays.asList("herbs", "most used", "gear"), tabs);
+		closeBank();
+		assertEquals(Arrays.asList("herbs", "most used", "supplies"), tabs);
+	}
+
+	@Test
+	public void aBankTabThePlayerDeletedIsNotCounted()
+	{
+		setup.showBank(wholeBank("Most used", "Gear"));
+		tabs.remove("most used");
+		assertEquals(1, setup.bankTabs());
+		setup.openBank();
+		openBank();
+		assertEquals("gear", active);
 	}
 
 	@Test
