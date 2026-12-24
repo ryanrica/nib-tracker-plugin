@@ -27,9 +27,9 @@ import net.runelite.client.util.ImageUtil;
 /**
  * A place the player sent from the website, shown in game. Shortest Path's message for other plugins (Reimagined World Map
  * listens to it too) asks them to plan the way there from where the player stands; without either, a hint arrow points at
- * it. A pin marks it on the world map either way. With both on, each would draw a route of its own, so only the one that
- * Reimagined World Map is set to plan with is drawn. The website's steps for the way show in a box on the game screen.
- * Client thread only.
+ * it. A pin marks it on the world map either way. With both on, each would draw a route of its own, so in game only the
+ * one that Reimagined World Map is set to plan with is drawn; its own map still adds Shortest Path's, dashed, whatever
+ * is asked here. The website's steps for the way show in a box on the game screen. Client thread only.
  */
 @Singleton
 class SentRoute
