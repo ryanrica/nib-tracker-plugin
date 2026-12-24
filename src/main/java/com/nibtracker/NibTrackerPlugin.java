@@ -804,6 +804,7 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 		settingsAt = System.currentTimeMillis();
 		api.hello(config.pluginKey().trim(), w, settingsHash, r -> {
 			refreshing = false;
+			sends.heard(r);
 			if (r != null && r.has("ok") && r.get("ok").getAsBoolean() && r.has("settings") && r.get("settings").isJsonObject() && w == who)
 			{
 				updateSettings(r.getAsJsonObject("settings"), r.get("plannerAccount"), r.get("settingsHash"));
@@ -866,6 +867,7 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 		lastSentAt = t;
 		api.ingest(config.pluginKey().trim(), first.who, arr, r -> {
 			inFlight.set(false);
+			sends.heard(r);
 			if (r != null && r.has("ok") && r.get("ok").isJsonPrimitive() && r.get("ok").getAsBoolean())
 			{
 				backoffMs = 0;

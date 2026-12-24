@@ -134,9 +134,10 @@ Only your own character's data, and only while **Sync to Nib Tracker** is on. Ea
 Every batch also says who you are: your name, which game mode you're on (normal, a league, Deadman), and a one-way id
 made from your account hash, so name changes and league profiles are kept apart.
 
-With **Routes and bank tags from the website** on, the plugin also asks Nib Tracker for what you sent when you come back to
-RuneLite (you click into it, or move the mouse or type again after five seconds away; at most once every 2 seconds), log in,
-switch this on or press **Check now**. That request holds only your plugin key and which sends it already has, and nothing
+With **Routes and bank tags from the website** on, the plugin also asks Nib Tracker for what you sent: when the answer to
+something it sent anyway says a send is waiting, when you click into RuneLite (at most once every 10 seconds), log in, switch
+this on or press **Check now**, and when you move the mouse or type again after a break and Nib Tracker has answered nothing
+for over a minute. That request holds only your plugin key and which sends it already has, and nothing
 about your character or where it is.
 
 It goes to Nib Tracker's site (nibtracker.com), screenshots included, linked to your

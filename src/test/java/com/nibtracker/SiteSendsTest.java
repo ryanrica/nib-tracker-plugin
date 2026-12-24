@@ -195,19 +195,36 @@ public class SiteSendsTest
 	}
 
 	@Test
-	public void clickingInAndOutAsksOnceEveryTwoSeconds()
+	public void clickingInAndOutAsksOnceEveryTenSeconds()
 	{
 		focus(true);
-		now += 500;
+		now += 3_000;
 		focus(true);
 		focus(true);
 		assertEquals(1, asked.size());
-		// The second click still gets its check, once the two seconds are up.
+		// The second click still gets its check, once the ten seconds are up.
 		assertEquals(1, executor.getQueue().size());
-		assertTrue(((java.util.concurrent.Delayed) executor.getQueue().peek()).getDelay(TimeUnit.MILLISECONDS) > 1_000);
-		now += 1_500;
+		assertTrue(((java.util.concurrent.Delayed) executor.getQueue().peek()).getDelay(TimeUnit.MILLISECONDS) > 5_000);
+		now += 7_000;
 		focus(true);
 		assertEquals(2, asked.size());
+	}
+
+	@Test
+	public void asksAtOnceWhenAReplyItGetsAnywaySaysSomethingIsWaiting()
+	{
+		sends.heard(json("{\"ok\":true,\"waiting\":false}"));
+		sends.heard(json("{\"ok\":true}")); // a server that doesn't say
+		sends.heard(json("{\"ok\":false,\"error\":\"rate_limited\"}"));
+		sends.heard(null);
+		assertEquals(0, asked.size());
+		answer = reply(ROUTE);
+		sends.heard(json("{\"ok\":true,\"waiting\":true}"));
+		assertEquals(1, asked.size());
+		assertTrue(panel, panel.contains("Vorkath"));
+		on = false;
+		sends.heard(json("{\"ok\":true,\"waiting\":true}"));
+		assertEquals(1, asked.size());
 	}
 
 	@Test
@@ -224,12 +241,55 @@ public class SiteSendsTest
 		assertEquals(1, asked.size());
 		sends.tick(0);
 		assertEquals(1, asked.size());
-		now += 10_000;
+	}
+
+	@Test
+	public void comingBackWaitsWhileTheWebsiteHasJustAnswered()
+	{
+		sends.heard(json("{\"ok\":true,\"waiting\":false}"));
+		now += 20_000;
 		sends.tick(300);
-		focus(true);
-		sends.tick(3); // the click that brought the window back
-		assertEquals(2, asked.size());
-		assertEquals(0, executor.getQueue().size());
+		sends.tick(0);
+		assertEquals(0, asked.size());
+		now += 54_000;
+		sends.tick(20);
+		assertEquals(0, asked.size());
+		now += 1_000;
+		sends.tick(20); // 75 seconds since the last answer, and none has come since
+		assertEquals(1, asked.size());
+
+		now += 20_000;
+		sends.tick(300);
+		sends.tick(0);
+		now += 10_000;
+		sends.heard(json("{\"ok\":true,\"waiting\":false}")); // this one answers it
+		now += 80_000;
+		sends.tick(20);
+		assertEquals(1, asked.size());
+	}
+
+	@Test
+	public void clickingEveryTenSecondsForAnHourCostsNothingWhileXpIsSentAnyway()
+	{
+		for (int s = 0; s < 3_600; s++, now += 1_000)
+		{
+			if (s % 66 == 0) // the plugin's XP goes a minute at a time, from the first gain after the last
+			{
+				sends.heard(json("{\"ok\":true,\"waiting\":false}"));
+			}
+			sends.tick(s % 10 * 50);
+		}
+		assertEquals(0, asked.size());
+	}
+
+	@Test
+	public void clickingEveryTenSecondsForAnHourAsksLessThanOnceAMinute()
+	{
+		for (int s = 0; s < 3_600; s++, now += 1_000)
+		{
+			sends.tick(s % 10 * 50);
+		}
+		assertTrue("asked " + asked.size() + " times", asked.size() > 30 && asked.size() < 50);
 	}
 
 	@Test
