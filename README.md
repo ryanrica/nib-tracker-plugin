@@ -84,6 +84,26 @@ saves them, or within a couple of minutes if you're idle.
 The goals come from Nib Tracker as plain data (goal type and parameters). The plugin works out progress with its own
 code for the goal types it knows; nothing it receives is run.
 
+## Routes and bank tags from the website
+
+Turn on **Routes and bank tags from the website** in the plugin settings (it's off to begin with, and needs **Sync to Nib
+Tracker** on). Then press **Send to RuneLite** in Nib Tracker and click back into RuneLite:
+
+- **A place** shows as a box on the game screen, "The way to Vorkath": how far it is, the teleport to use (the first of the
+  website's that you carry, or the ones to choose from) and what to do from there. Alt-drag moves the box, Shift and
+  right-click clears it, and **Route steps on screen** turns it off. The place also gets a pin on your world map. If you have
+  [Shortest Path](https://github.com/Skretzo/shortest-path) or
+  [Reimagined World Map](https://github.com/Maiz19/reimagined-world-map) on, it plans the route from where you
+  stand; without either, the game's hint arrow points at the place. Keep only one of the two on: with both, Reimagined
+  World Map's own map also shows Shortest Path's route as a dashed line, and it asks you in the chat to pick one. The marks go
+  when you arrive, and the chat says what to do next. A route ends at the way in to a boss, never inside the fight.
+- **A gear setup** becomes a tag tab in your bank, through RuneLite's own **Bank Tags** plugin, and opens the next time your
+  bank is open. It has the boss's name, with its pet as the picture. **Bank tag tabs** picks between one tab that each new
+  setup replaces and a tab for each boss. They're ordinary tag tabs: change, rename or delete them as you like. Your other
+  tabs aren't touched: if you already have one called "vorkath", ours is "vorkath nib".
+
+The Goals panel lists what you sent, with **Check now**, **Clear** for the route and **Show in bank** for the setup.
+
 ## What is sent
 
 Only your own character's data, and only while **Sync to Nib Tracker** is on. Each group can be turned off under
@@ -111,6 +131,10 @@ Only your own character's data, and only while **Sync to Nib Tracker** is on. Ea
 Every batch also says who you are: your name, which game mode you're on (normal, a league, Deadman), and a one-way id
 made from your account hash, so name changes and league profiles are kept apart.
 
+With **Routes and bank tags from the website** on, the plugin also asks Nib Tracker for what you sent when you click back
+into RuneLite (at most once every 10 seconds), log in, switch this on or press **Check now**. That request holds only your plugin key and which
+sends it already has, and nothing about your character or where it is.
+
 It goes to Nib Tracker's site (nibtracker.com), screenshots included, linked to your
 Nib Tracker account by the plugin key. Revoke the key on the Account page at any time. See Nib Tracker's
 [privacy policy](https://nibtracker.com/privacy) and [terms](https://nibtracker.com/terms).
@@ -119,7 +143,8 @@ Nib Tracker account by the plugin key. Revoke the key on the Account page at any
 
 Plain data only: what the Goals panel shows (your goals, daily tasks, farm run order and bingo boards), which of the
 sources above the server wants, a short notice when there's one (picked from a fixed list in the plugin), and a list of
-your own game values and storage to report as they change (under the switches above). Game messages are only read with
+your own game values and storage to report as they change (under the switches above), and, if you turn it on, the last
+place and gear setup you sent from the website (a name with map coordinates or item ids). Game messages are only read with
 the patterns built into the plugin. The plugin never downloads or runs code. Clicking a goal opens a page in your web browser (Nib Tracker or the OSRS Wiki); nothing opens on its own.
 
 This plugin submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers.

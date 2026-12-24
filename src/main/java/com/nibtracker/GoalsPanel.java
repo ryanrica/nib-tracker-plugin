@@ -291,6 +291,11 @@ class GoalsPanel extends PluginPanel
 	private final JLabel percent = new JLabel();
 	private final JLabel summary = new JLabel();
 	private final JLabel openSite = new JLabel("Open Nib Tracker");
+	/* What was sent from the website, while that's switched on (see showSends). */
+	private final JPanel sends = new JPanel(new DynamicGridLayout(0, 1, 0, 4));
+	private Runnable onCheckSends = () -> { };
+	private Runnable onClearRoute = () -> { };
+	private Runnable onOpenSetup = () -> { };
 	private final Bar overall = new Bar(3);
 	/* The picked view's name under the tabs, as the tabs are icons. */
 	private final JLabel viewName = new JLabel();
@@ -333,6 +338,8 @@ class GoalsPanel extends PluginPanel
 		nameRow.setOpaque(false);
 		nameRow.add(heading, BorderLayout.CENTER);
 		nameRow.add(percent, BorderLayout.EAST);
+		sends.setOpaque(false);
+		sends.setVisible(false);
 		add(top, BorderLayout.NORTH);
 		add(list, BorderLayout.CENTER);
 		show("Goals", "Log in with Sync to Nib Tracker on to see your goals here.", new ArrayList<>(), new Extras());
@@ -493,6 +500,58 @@ class GoalsPanel extends PluginPanel
 		repaint();
 	}
 
+	void onSends(Runnable check, Runnable clearRoute, Runnable openSetup)
+	{
+		onCheckSends = check;
+		onClearRoute = clearRoute;
+		onOpenSetup = openSetup;
+	}
+
+	/** What the player sent from the website: the place and the gear setup, or null while that's switched off. */
+	void showSends(SiteSends.Shown shown)
+	{
+		sends.removeAll();
+		sends.setVisible(shown != null);
+		if (shown != null)
+		{
+			boolean none = shown.route == null && shown.setup == null;
+			sends.add(sendRow(null, !shown.note.isEmpty() ? shown.note : none ? "Nothing sent yet" : "Sent from the website",
+				"Check now", "Look for a place or gear setup you just sent", () -> onCheckSends.run()));
+			if (shown.route != null)
+			{
+				sends.add(sendRow("Route", shown.route, "Clear", "Take the route off your map", () -> onClearRoute.run()));
+			}
+			if (shown.setup != null)
+			{
+				sends.add(sendRow("Gear", shown.setup, "Show in bank", "Lay it out in your bank, now or the next time you open it", () -> onOpenSetup.run()));
+			}
+		}
+		stackHeader();
+		revalidate();
+		repaint();
+	}
+
+	/** One line: what was sent (cut short when long, whole on hover) and what to do with it. */
+	private static JComponent sendRow(String kind, String text, String action, String tip, Runnable run)
+	{
+		JPanel row = new JPanel(new BorderLayout(8, 0));
+		row.setOpaque(false);
+		JLabel what = new JLabel(kind == null ? text : kind + ": " + text);
+		what.setFont(BODY);
+		what.setForeground(kind == null ? MUTED : INK);
+		what.setToolTipText(text);
+		what.setMinimumSize(new Dimension(0, 0));
+		JLabel go = new JLabel(action);
+		go.setFont(BODY);
+		go.setForeground(GOLD);
+		go.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+		go.setToolTipText(tip);
+		onClick(go, run);
+		row.add(what, BorderLayout.CENTER);
+		row.add(go, BorderLayout.EAST);
+		return row;
+	}
+
 	/**
 	 * The header from what's showing now. The grid leaves a gap for every component in it, shown or not, so hidden ones
 	 * (no goals yet, no filters on Overview, no status line) are left out rather than hidden, and Overview's sections
@@ -503,7 +562,7 @@ class GoalsPanel extends PluginPanel
 		top.removeAll();
 		top.add(nameRow);
 		top.add(openSite);
-		for (JComponent c : Arrays.asList(summary, overall, tabsHolder, viewName, filters, status))
+		for (JComponent c : Arrays.asList(sends, summary, overall, tabsHolder, viewName, filters, status))
 		{
 			if (c.isVisible())
 			{

@@ -1,5 +1,6 @@
 package com.nibtracker;
 
+import lombok.RequiredArgsConstructor;
 import net.runelite.client.config.Config;
 import net.runelite.client.config.ConfigGroup;
 import net.runelite.client.config.ConfigItem;
@@ -33,6 +34,94 @@ public interface NibTrackerConfig extends Config
 	default String pluginKey()
 	{
 		return "";
+	}
+
+	@ConfigItem(
+		keyName = "siteSends",
+		name = "Routes and bank tags from the website",
+		description = "Show the places and gear setups you press Send to RuneLite on in Nib Tracker. Asks Nib Tracker for them when you click back into RuneLite. Needs Sync to Nib Tracker on.",
+		warning = WARNING,
+		position = 2
+	)
+	default boolean siteSends()
+	{
+		return false;
+	}
+
+	@RequiredArgsConstructor
+	enum SentTabs
+	{
+		ONE("One, replaced each time"),
+		EACH("One for each boss");
+
+		private final String label;
+
+		@Override
+		public String toString()
+		{
+			return label;
+		}
+	}
+
+	@ConfigItem(
+		keyName = "sentTabs",
+		name = "Bank tag tabs",
+		description = "Where a gear setup from the website goes in your bank: one tab, named after the boss, that each new setup replaces, or a tab for each boss. Your own tabs are never touched",
+		position = 3
+	)
+	default SentTabs sentTabs()
+	{
+		return SentTabs.ONE;
+	}
+
+	@ConfigItem(
+		keyName = "routeSteps",
+		name = "Route steps on screen",
+		description = "While a place from the website is being shown, list the way there in a box on the game screen: which teleport, what to do after it and how far is left. Hold Alt to move it.",
+		position = 4
+	)
+	default boolean routeSteps()
+	{
+		return true;
+	}
+
+	/* The bank tabs made from the website, separated by commas, and the one the next setup replaces: no other tab is written to. */
+	String SENT_TAB_NAMES = "sentTabNames", SENT_TAB = "sentTab";
+
+	@ConfigItem(keyName = SENT_TAB_NAMES, name = "", description = "", hidden = true)
+	default String sentTabNames()
+	{
+		return "";
+	}
+
+	@ConfigItem(keyName = SENT_TAB_NAMES, name = "", description = "", hidden = true)
+	default void sentTabNames(String names)
+	{
+	}
+
+	@ConfigItem(keyName = SENT_TAB, name = "", description = "", hidden = true)
+	default String sentTab()
+	{
+		return "";
+	}
+
+	@ConfigItem(keyName = SENT_TAB, name = "", description = "", hidden = true)
+	default void sentTab(String name)
+	{
+	}
+
+	/* The last setup kept as a tab, so a restart doesn't write it again over the player's own changes. */
+	String SENT_SETUP = "sentSetup";
+
+	@ConfigItem(keyName = SENT_SETUP, name = "", description = "", hidden = true)
+	default String sentSetup()
+	{
+		return "";
+	}
+
+	@ConfigItem(keyName = SENT_SETUP, name = "", description = "", hidden = true)
+	default void sentSetup(String id)
+	{
 	}
 
 	@ConfigSection(

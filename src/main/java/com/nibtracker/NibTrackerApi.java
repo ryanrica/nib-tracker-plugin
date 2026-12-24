@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.io.IOException;
+import java.util.List;
 import java.util.function.Consumer;
 import javax.inject.Inject;
 import javax.inject.Singleton;
@@ -18,7 +19,7 @@ import okhttp3.Response;
 import okhttp3.ResponseBody;
 
 /**
- * Calls Nib Tracker's plugin API v1 (hello, ingest, screenshot) on the site itself.
+ * Calls Nib Tracker's plugin API v1 (hello, ingest, sent, screenshot) on the site itself.
  * Every call runs on OkHttp's thread pool; callbacks get the parsed reply, or null when the call failed and is worth
  * trying again. A 400 (a call that can never succeed) comes back as a reply with {@code error: "bad_request"}, and a
  * 413 (body over the limit) as one with {@code error: "too_big"}.
@@ -28,7 +29,7 @@ import okhttp3.ResponseBody;
 class NibTrackerApi
 {
 	/* Must match runelite-plugin.properties (NibTrackerApiTest checks), so the server can tell releases apart. */
-	static final String VERSION = "0.8.1";
+	static final String VERSION = "0.9.0";
 
 	/* The Nib Tracker web app. Goal links in the panel open it, and the plugin API lives on it; the server checks the
 	   plugin key on every call. */
@@ -65,6 +66,16 @@ class NibTrackerApi
 		body.add("who", who);
 		body.add("events", events);
 		post("ingest", key, body, done);
+	}
+
+	/** What the player sent from the website, leaving out the ids in {@code have}. Says nothing about the character. */
+	void sent(String key, List<String> have, Consumer<JsonObject> done)
+	{
+		JsonArray ids = new JsonArray();
+		have.forEach(ids::add);
+		JsonObject body = new JsonObject();
+		body.add("have", ids);
+		post("sent", key, body, done);
 	}
 
 	/** Uploads a drop tile proof picture for an event the server already has. Fire and forget. */

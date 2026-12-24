@@ -21,6 +21,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.inject.Inject;
+import javax.swing.SwingUtilities;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
@@ -45,7 +46,9 @@ import net.runelite.client.game.ItemManager;
 import net.runelite.client.game.SkillIconManager;
 import net.runelite.client.game.ItemStack;
 import net.runelite.client.plugins.Plugin;
+import net.runelite.client.plugins.PluginDependency;
 import net.runelite.client.plugins.PluginDescriptor;
+import net.runelite.client.plugins.banktags.BankTagsPlugin;
 import net.runelite.client.plugins.loottracker.LootReceived;
 import net.runelite.client.ui.ClientToolbar;
 import net.runelite.client.ui.NavigationButton;
@@ -58,6 +61,7 @@ import net.runelite.client.util.Text;
  * the web app decides what they mean. Contract: docs/plugin-spec.md in the Nib Tracker repo.
  */
 @Slf4j
+@PluginDependency(BankTagsPlugin.class)
 @PluginDescriptor(
 	name = "Nib Tracker",
 	description = "Syncs your loot, kill counts, collection log, XP, slayer, farming and bingo progress to your Nib Tracker planner, and shows your goals in game",
@@ -126,6 +130,12 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 	private GoalTracker goals;
 
 	@Inject
+	private SiteSends sends;
+
+	@Inject
+	private SentSetup sentSetup;
+
+	@Inject
 	private ClientToolbar clientToolbar;
 
 	@Inject
@@ -133,6 +143,9 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 
 	@Inject
 	private GoalOverlay goalOverlay;
+
+	@Inject
+	private RouteOverlay routeOverlay;
 
 	private NavigationButton goalsButton;
 
@@ -198,6 +211,8 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 		collectionLog.start(this);
 		GoalsPanel panel = new GoalsPanel(itemManager, skillIconManager);
 		goals.start(this, panel);
+		panel.onSends(() -> clientThread.invoke(sends::check), () -> clientThread.invoke(sends::clearRoute), () -> clientThread.invoke(sends::openSetup));
+		clientThread.invoke(() -> sends.start(this::active, this::chat, shown -> SwingUtilities.invokeLater(() -> panel.showSends(shown))));
 		goalsButton = NavigationButton.builder()
 			.tooltip("Nib Tracker goals")
 			.icon(goalsIcon())
@@ -206,6 +221,8 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 			.build();
 		clientToolbar.addNavigation(goalsButton);
 		overlayManager.add(goalOverlay);
+		routeOverlay.onClear(() -> clientThread.invoke(sends::clearRoute));
+		overlayManager.add(routeOverlay);
 		ticker = executor.scheduleWithFixedDelay(this::tick, 2, 1, TimeUnit.SECONDS);
 		if (client.getGameState() == GameState.LOGGED_IN)
 		{
@@ -223,6 +240,7 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 		}
 		clientToolbar.removeNavigation(goalsButton);
 		overlayManager.remove(goalOverlay);
+		overlayManager.remove(routeOverlay);
 		goalsButton = null;
 		for (Object t : trackers())
 		{
@@ -235,12 +253,13 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 			screenshots.reset();
 			goals.reset();
 			trips.reset();
+			sends.stop();
 		});
 	}
 
 	private Object[] trackers()
 	{
-		return new Object[]{progress, slayer, trips, containers, grandExchange, collectionLog, goals};
+		return new Object[]{progress, slayer, trips, containers, grandExchange, collectionLog, goals, sends, sentSetup};
 	}
 
 	/** The Goals panel's toolbar icon: the Nib Tracker logo (64 px in the jar, shown at 18 px). */
@@ -290,6 +309,7 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 		{
 			return;
 		}
+		sends.tick();
 		long now = System.currentTimeMillis();
 		if (!xpGains.isEmpty() && now - xpBucketStart >= setting("xpBucketSeconds", 60) * 1000L)
 		{
@@ -331,6 +351,7 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 			nextHelloAt = 0;
 			clientThread.invoke(containers::resend);
 		}
+		clientThread.invoke(sends::settingsChanged);
 		// Any of the plugin's settings can change what the Goals panel or the game screen shows.
 		goals.refresh();
 	}
@@ -520,6 +541,7 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 		grandExchange.login();
 		farming.login();
 		goals.login();
+		sends.login();
 		containers.resend();
 	}
 
