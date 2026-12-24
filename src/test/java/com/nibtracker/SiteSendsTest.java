@@ -80,10 +80,10 @@ public class SiteSendsTest
 			asked.add(new ArrayList<>(have));
 			done.accept(answer == null ? null : json(answer));
 		}
-	}, config, executor, new SentRoute(null, null, null, null, null, null, null, null)
+	}, config, executor, new SentRoute(null, null, null, null, null, null, null, null, null)
 	{
 		@Override
-		boolean show(String name, WorldPoint to, List<RouteSteps.Way> ways)
+		boolean show(String name, WorldPoint to, List<RouteSteps.Way> ways, RouteClick.End end)
 		{
 			did.add("route " + name + " " + to.getX() + "," + to.getY() + "," + to.getPlane());
 			return planner;
@@ -96,7 +96,7 @@ public class SiteSendsTest
 		}
 
 		@Override
-		String next()
+		String arrived()
 		{
 			return next;
 		}
@@ -283,11 +283,9 @@ public class SiteSendsTest
 		sends.tick();
 		assertEquals(before, did.size());
 		there = true;
-		next = "Torfinn's boat: He sails you to Ungael";
+		next = "You're at Vorkath.";
 		sends.tick();
-		next = null;
-		sends.tick();
-		assertEquals(Arrays.asList("say Nib Tracker: you're there. Torfinn's boat: He sails you to Ungael", "say Nib Tracker: you're there."), did.subList(before, did.size()));
+		assertEquals(Collections.singletonList("say Nib Tracker: You're at Vorkath."), did.subList(before, did.size()));
 		assertFalse(panel, panel.contains("Vorkath"));
 	}
 
@@ -353,6 +351,23 @@ public class SiteSendsTest
 		answer = reply(SETUP.replace("\"items\"", "\"tab\":\"Vor<b>kath\",\"icon\":21992,\"items\""));
 		focus(true);
 		assertTrue(did.toString(), did.contains("setup Vorkath 21992 {0=11864, 4=385, 5=385}"));
+	}
+
+	@Test
+	public void takesWhatToClickAndWhomToLookFor()
+	{
+		String torfinn = "{\"n\":\"<b>Torfinn\",\"o\":\"Ungael\",\"x\":2641,\"y\":3697,\"p\":0,\"s\":\"Right-click Torfinn\"}", manhole = "{\"n\":\"Manhole\",\"o\":\"Climb-down\",\"x\":3236,\"y\":3458,\"p\":0}";
+		String way = "\"ways\":[{\"n\":\"Varrock teleport\",\"x\":3213,\"y\":3424,\"p\":0,\"s\":[\"Run\"],\"in\":true,\"c\":[" + manhole + "]}]";
+		SiteSends.Send s = SiteSends.parse(json(reply(ROUTE.replace("\"p\":0}", "\"p\":0," + way + ",\"click\":[" + String.join(",", torfinn, torfinn, torfinn, torfinn) + "],\"see\":[\"Vorkath\",\"\"]}")))).get(0);
+		assertEquals(3, s.end.clicks.size());
+		assertEquals("torfinn", s.end.clicks.get(0).name);
+		assertEquals("ungael", s.end.clicks.get(0).option);
+		assertEquals("Right-click Torfinn", s.end.clicks.get(0).say);
+		assertEquals(new WorldPoint(2641, 3697, 0), s.end.clicks.get(0).at);
+		assertEquals(Collections.singletonList("Vorkath"), s.end.bosses);
+		assertTrue(s.ways.get(0).inside);
+		assertEquals("manhole", s.ways.get(0).clicks.get(0).name);
+		assertEquals(RouteClick.End.NONE, SiteSends.parse(json(reply(ROUTE))).get(0).end);
 	}
 
 	@Test

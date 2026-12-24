@@ -21,6 +21,10 @@ class RouteSteps
 		final String name;
 		final WorldPoint land;
 		final List<String> steps;
+		/* What those steps say to click, where the website knows. */
+		List<RouteClick> clicks = Collections.emptyList();
+		/* Whether it lands past the way in. */
+		boolean inside;
 
 		Way(String name, WorldPoint land, List<String> steps)
 		{
@@ -30,22 +34,30 @@ class RouteSteps
 		}
 	}
 
-	/** A line of the box: done ones are dimmed. */
+	/** How far along the player is: on the way, at the way in, or through it. */
+	enum Stage
+	{
+		WALK, WAY_IN, INSIDE
+	}
+
+	/** A line of the box: done ones are dimmed, and the one to do now stands out. */
 	static final class Line
 	{
 		final String text;
 		final boolean done;
+		final boolean now;
 
-		Line(String text, boolean done)
+		Line(String text, boolean done, boolean now)
 		{
 			this.text = text;
 			this.done = done;
+			this.now = now;
 		}
 
 		@Override
 		public String toString()
 		{
-			return (done ? "[x] " : "") + text;
+			return (done ? "[x] " : now ? "> " : "") + text;
 		}
 	}
 
@@ -59,12 +71,14 @@ class RouteSteps
 	final String name;
 	private final WorldPoint to;
 	private final List<Way> ways;
+	private final List<RouteClick> clicks;
 	private final String follow;
 	private Way landed;
 
-	/** {@code follow} is what to do when the website has no steps for the place. */
-	RouteSteps(String name, WorldPoint to, List<Way> ways, String follow)
+	/** {@code clicks} is what to click once there, and {@code follow} what to do when the website has no steps for the place. */
+	RouteSteps(String name, WorldPoint to, List<Way> ways, List<RouteClick> clicks, String follow)
 	{
+		this.clicks = clicks;
 		this.name = name;
 		this.to = to;
 		this.ways = ways;
@@ -72,28 +86,40 @@ class RouteSteps
 	}
 
 	/** The steps for a player standing at {@code me} with these items on them. */
-	List<Line> lines(WorldPoint me, Collection<String> carried)
+	List<Line> lines(WorldPoint me, Collection<String> carried, Stage stage)
 	{
-		if (ways.isEmpty())
-		{
-			return Collections.singletonList(new Line(follow, false));
-		}
-		if (landed == null && me != null)
+		boolean walk = stage == Stage.WALK;
+		if (landed == null && me != null && walk)
 		{
 			landed = ways.stream().filter(w -> me.distanceTo(w.land) <= LANDED).findFirst().orElse(null);
 		}
-		List<Line> out = new ArrayList<>();
+		List<RouteClick> clicks = this.clicks;
+		List<String> before = new ArrayList<>();
 		Way way = landed != null ? landed : ways.stream().filter(w -> carries(w.name, carried)).findFirst().orElse(null);
-		if (way == null)
+		if (way != null)
 		{
-			out.add(new Line("Teleport with one of these:", false));
-			ways.forEach(w -> out.add(new Line("- " + w.name, false)));
+			before.add("Teleport: " + way.name);
+			before.addAll(way.steps);
+			clicks = way.inside ? Collections.emptyList() : clicks;
+		}
+		else if (walk && !ways.isEmpty())
+		{
+			List<Line> out = new ArrayList<>();
+			out.add(new Line("Teleport with one of these:", false, false));
+			ways.forEach(w -> out.add(new Line("- " + w.name, false, false)));
 			return out;
 		}
-		out.add(new Line("1. Teleport: " + way.name, landed != null));
-		for (int i = 0; i < way.steps.size(); i++)
+		else if (walk || clicks.isEmpty())
 		{
-			out.add(new Line((i + 2) + ". " + way.steps.get(i), false));
+			before.add(follow);
+		}
+		int now = walk ? -1 : clicks.isEmpty() ? before.size() - 1 : before.size() + Math.min(stage == Stage.INSIDE ? 1 : 0, clicks.size() - 1);
+		List<String> all = new ArrayList<>(before);
+		clicks.forEach(c -> all.add(c.say));
+		List<Line> out = new ArrayList<>();
+		for (int i = 0; i < all.size(); i++)
+		{
+			out.add(new Line((all.size() > 1 ? i + 1 + ". " : "") + all.get(i), walk ? i == 0 && landed != null : i < now, i == now && way != null || i == now && !clicks.isEmpty()));
 		}
 		return out;
 	}

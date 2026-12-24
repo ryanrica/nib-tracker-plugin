@@ -35,6 +35,8 @@ public class SentRouteTest
 	private boolean steps = true;
 	private List<String> carried = Collections.emptyList();
 	private WorldPoint me = new WorldPoint(3200, 3200, 0);
+	private final Map<String, WorldPoint> near = new HashMap<>();
+	private List<RouteClick> outlined = Collections.emptyList();
 	private final Set<String> on = new HashSet<>(Collections.singletonList("Shortest Path"));
 	private final Map<String, String> settings = new HashMap<>();
 
@@ -76,7 +78,7 @@ public class SentRouteTest
 		{
 			pins.remove(p);
 		}
-	}, null, null, null, null, new NibTrackerConfig()
+	}, null, null, null, null, null, new NibTrackerConfig()
 	{
 		@Override
 		public boolean routeSteps()
@@ -89,6 +91,24 @@ public class SentRouteTest
 		void box(String name, String left, List<RouteSteps.Line> lines)
 		{
 			box = name == null ? null : name + " " + left + " " + lines;
+		}
+
+		@Override
+		void there(String text, String next)
+		{
+			box = text + " " + next;
+		}
+
+		@Override
+		void outline(List<RouteClick> clicks)
+		{
+			outlined = clicks;
+		}
+
+		@Override
+		WorldPoint seen(java.util.Collection<String> npcs)
+		{
+			return npcs.stream().map(near::get).filter(java.util.Objects::nonNull).findFirst().orElse(null);
 		}
 
 		@Override
@@ -119,7 +139,7 @@ public class SentRouteTest
 	@Test
 	public void asksTheMapPluginsToPlanTheRoute()
 	{
-		assertTrue(route.show("Vorkath", VORKATH, Collections.emptyList()));
+		assertTrue(route.show("Vorkath", VORKATH, Collections.emptyList(), RouteClick.End.NONE));
 		assertEquals(1, posted.size());
 		assertEquals("shortestpath", posted.get(0).getNamespace());
 		assertEquals("path", posted.get(0).getName());
@@ -138,7 +158,7 @@ public class SentRouteTest
 	public void withBothMapPluginsOnOnlyReimaginedWorldMapDraws()
 	{
 		on.add("Reimagined World Map");
-		assertTrue(route.show("Vorkath", VORKATH, Collections.emptyList()));
+		assertTrue(route.show("Vorkath", VORKATH, Collections.emptyList(), RouteClick.End.NONE));
 		Map<?, ?> config = (Map<?, ?>) posted.get(0).getData().get("config");
 		assertEquals(false, config.get("drawTiles"));
 		assertEquals(false, config.get("drawMap"));
@@ -153,9 +173,9 @@ public class SentRouteTest
 	public void shortestPathDrawsAgainOnceReimaginedWorldMapIsOff()
 	{
 		on.add("Reimagined World Map");
-		route.show("Vorkath", VORKATH, Collections.emptyList());
+		route.show("Vorkath", VORKATH, Collections.emptyList(), RouteClick.End.NONE);
 		on.remove("Reimagined World Map");
-		route.show("Vorkath", VORKATH, Collections.emptyList());
+		route.show("Vorkath", VORKATH, Collections.emptyList(), RouteClick.End.NONE);
 		assertEquals(Arrays.asList("path", "clear", "path"), names());
 		assertFalse(posted.get(2).getData().containsKey("config"));
 	}
@@ -165,11 +185,11 @@ public class SentRouteTest
 	{
 		on.add("Reimagined World Map");
 		settings.put("routePlanner", "SHORTEST_PATH");
-		route.show("Vorkath", VORKATH, Collections.emptyList());
+		route.show("Vorkath", VORKATH, Collections.emptyList(), RouteClick.End.NONE);
 		assertFalse(posted.get(0).getData().containsKey("config"));
 		settings.clear();
 		settings.put("routeFollowPlugins", "false"); // it wouldn't draw ours at all
-		route.show("Vorkath", VORKATH, Collections.emptyList());
+		route.show("Vorkath", VORKATH, Collections.emptyList(), RouteClick.End.NONE);
 		assertFalse(posted.get(1).getData().containsKey("config"));
 	}
 
@@ -177,7 +197,7 @@ public class SentRouteTest
 	public void pointsTheWayItselfWithoutAPlanner()
 	{
 		on.clear();
-		assertFalse(route.show("Vorkath", VORKATH, Collections.emptyList()));
+		assertFalse(route.show("Vorkath", VORKATH, Collections.emptyList(), RouteClick.End.NONE));
 		assertEquals(VORKATH, arrow);
 		assertEquals(1, pins.size());
 		arrow = null; // the game drops it on a world hop
@@ -190,7 +210,7 @@ public class SentRouteTest
 	{
 		on.clear();
 		arrow = new WorldPoint(1, 1, 0);
-		route.show("Vorkath", VORKATH, Collections.emptyList());
+		route.show("Vorkath", VORKATH, Collections.emptyList(), RouteClick.End.NONE);
 		assertEquals(new WorldPoint(1, 1, 0), arrow);
 		route.clear();
 		assertEquals(new WorldPoint(1, 1, 0), arrow);
@@ -200,9 +220,9 @@ public class SentRouteTest
 	public void aNewPlaceReplacesTheLast()
 	{
 		on.clear();
-		route.show("Vorkath", VORKATH, Collections.emptyList());
+		route.show("Vorkath", VORKATH, Collections.emptyList(), RouteClick.End.NONE);
 		WorldPoint zulrah = new WorldPoint(2200, 3056, 0);
-		route.show("Zulrah", zulrah, Collections.emptyList());
+		route.show("Zulrah", zulrah, Collections.emptyList(), RouteClick.End.NONE);
 		assertEquals(1, pins.size());
 		assertEquals("Zulrah", pins.get(0).getTooltip());
 		assertEquals(zulrah, arrow);
@@ -212,7 +232,7 @@ public class SentRouteTest
 	public void takesItsMarksDownOnArrival()
 	{
 		on.clear();
-		route.show("Vorkath", VORKATH, Collections.emptyList());
+		route.show("Vorkath", VORKATH, Collections.emptyList(), RouteClick.End.NONE);
 		me = null; // not in the world yet
 		assertFalse(route.tick());
 		me = new WorldPoint(2272, 4054, 1); // right tile, wrong floor
@@ -230,7 +250,7 @@ public class SentRouteTest
 	@Test
 	public void clearingAlsoClearsThePlannersPath()
 	{
-		route.show("Vorkath", VORKATH, Collections.emptyList());
+		route.show("Vorkath", VORKATH, Collections.emptyList(), RouteClick.End.NONE);
 		route.clear();
 		assertEquals(0, pins.size());
 		assertEquals("clear", posted.get(1).getName());
@@ -243,7 +263,7 @@ public class SentRouteTest
 		RouteSteps.Way boots = new RouteSteps.Way("Fremennik sea boots", new WorldPoint(2643, 3675, 0), Arrays.asList("Run about 22 steps", "Torfinn's boat"));
 		RouteSteps.Way lyre = new RouteSteps.Way("Enchanted lyre: Rellekka", new WorldPoint(2662, 3644, 0), Collections.singletonList("Run about 72 steps"));
 		WorldPoint boat = new WorldPoint(2640, 3697, 0);
-		route.show("Vorkath", boat, Arrays.asList(boots, lyre));
+		route.show("Vorkath", boat, Arrays.asList(boots, lyre), RouteClick.End.NONE);
 		assertEquals("Vorkath Far away [Teleport with one of these:, - Fremennik sea boots, - Enchanted lyre: Rellekka]", box);
 		carried = Arrays.asList("Shark", "Enchanted lyre(5)");
 		route.tick();
@@ -260,7 +280,7 @@ public class SentRouteTest
 		steps = true;
 		me = boat;
 		route.tick();
-		assertNull(box); // there
+		assertEquals("You're there: Vorkath Torfinn's boat", box);
 	}
 
 	@Test
@@ -269,7 +289,7 @@ public class SentRouteTest
 		RouteSteps.Way boots = new RouteSteps.Way("Fremennik sea boots", new WorldPoint(2643, 3675, 0), Collections.singletonList("Run"));
 		RouteSteps.Way lyre = new RouteSteps.Way("Enchanted lyre: Rellekka", new WorldPoint(2690, 3600, 0), Collections.singletonList("Walk"));
 		carried = Collections.singletonList("Fremennik sea boots 4");
-		route.show("Vorkath", VORKATH, Arrays.asList(boots, lyre));
+		route.show("Vorkath", VORKATH, Arrays.asList(boots, lyre), RouteClick.End.NONE);
 		me = new WorldPoint(2690, 3600, 0);
 		route.tick();
 		assertTrue(box, box.endsWith("[[x] 1. Teleport: Enchanted lyre: Rellekka, 2. Walk]"));
@@ -278,11 +298,167 @@ public class SentRouteTest
 	@Test
 	public void theBoxShowsForAPlaceWithoutSteps()
 	{
-		route.show("Vorkath", VORKATH, Collections.emptyList());
+		route.show("Vorkath", VORKATH, Collections.emptyList(), RouteClick.End.NONE);
 		assertEquals("Vorkath Far away [Follow the route your map plugin draws.]", box);
 		on.clear();
-		route.show("Vorkath", VORKATH, Collections.emptyList());
+		route.show("Vorkath", VORKATH, Collections.emptyList(), RouteClick.End.NONE);
 		assertTrue(box, box.contains("arrow"));
+		route.clear();
+		assertNull(box);
+	}
+
+	private static final WorldPoint ASLEEP = new WorldPoint(2272, 4065, 0);
+	private static final WorldPoint BOAT = new WorldPoint(2640, 3697, 0);
+	private static final WorldPoint UNGAEL = new WorldPoint(2277, 4034, 0);
+	private static final RouteClick TORFINN = new RouteClick("Torfinn", "Ungael", new WorldPoint(2641, 3697, 0), "Right-click Torfinn, then Ungael");
+	private static final RouteClick ICE = new RouteClick("Ice chunks", "Climb-over", new WorldPoint(2272, 4053, 0), "Climb over the ice chunks");
+	private static final RouteClick MANHOLE = new RouteClick("Manhole", "Climb-down", new WorldPoint(3236, 3458, 0), null);
+
+	private void toVorkath()
+	{
+		RouteSteps.Way boots = new RouteSteps.Way("Fremennik sea boots", new WorldPoint(2643, 3675, 0), Collections.singletonList("Run about 22 steps"));
+		carried = Collections.singletonList("Fremennik sea boots 4");
+		route.show("Vorkath", BOAT, Collections.singletonList(boots), new RouteClick.End(Arrays.asList(TORFINN, ICE), Collections.singletonList("Vorkath")));
+	}
+
+	@Test
+	public void staysUpPastTheBoatUntilTheBossIsInView()
+	{
+		toVorkath();
+		assertEquals("Vorkath Far away [1. Teleport: Fremennik sea boots, 2. Run about 22 steps, 3. Right-click Torfinn, then Ungael, 4. Climb over the ice chunks]", box);
+		assertEquals(Arrays.asList(TORFINN, ICE), outlined);
+		me = BOAT;
+		assertFalse(route.tick());
+		assertEquals("Vorkath Nearly there [[x] 1. Teleport: Fremennik sea boots, [x] 2. Run about 22 steps, > 3. Right-click Torfinn, then Ungael, 4. Climb over the ice chunks]", box);
+		me = UNGAEL;
+		assertFalse(route.tick());
+		assertEquals("Vorkath Nearly there [[x] 1. Teleport: Fremennik sea boots, [x] 2. Run about 22 steps, [x] 3. Right-click Torfinn, then Ungael, > 4. Climb over the ice chunks]", box);
+		assertEquals(0, pins.size()); // the place on the map is behind you
+		near.put("Vorkath", ASLEEP);
+		me = new WorldPoint(2272, 4051, 0); // in view over the ice, which is still in the way
+		assertFalse(route.tick());
+		assertEquals(Arrays.asList(TORFINN, ICE), outlined);
+		me = new WorldPoint(2272, 4055, 0);
+		assertTrue(route.tick());
+		assertEquals("You're at Vorkath null", box);
+		assertEquals(Collections.emptyList(), outlined); // nothing is pointed out in a fight
+		assertFalse(route.tick());
+	}
+
+	@Test
+	public void aBossSeenBeforeTheEntranceIsNotReached()
+	{
+		toVorkath();
+		near.put("Vorkath", ASLEEP);
+		me = new WorldPoint(2643, 3675, 0);
+		assertFalse(route.tick());
+		me = BOAT;
+		assertFalse(route.tick());
+	}
+
+	@Test
+	public void aTeleportPastTheEntranceStillArrives()
+	{
+		toVorkath();
+		me = new WorldPoint(2272, 4060, 0);
+		assertFalse(route.tick());
+		near.put("Vorkath", ASLEEP);
+		assertTrue(route.tick());
+	}
+
+	@Test
+	public void aTeleportThatLandsInsideHasNoEntranceStep()
+	{
+		RouteSteps.Way inside = new RouteSteps.Way("Games necklace: Corporeal Beast", new WorldPoint(2964, 4382, 2), Collections.singletonList("Lands inside, already past the cave"));
+		inside.inside = true;
+		RouteClick cave = new RouteClick("Cave", "Enter", new WorldPoint(3206, 3681, 0), "Enter the cave");
+		carried = Collections.singletonList("Games necklace(8)");
+		route.show("Corporeal Beast", new WorldPoint(3206, 3681, 0), Collections.singletonList(inside), new RouteClick.End(Collections.singletonList(cave), Collections.singletonList("Corporeal Beast")));
+		assertEquals("Corporeal Beast 481 tiles [1. Teleport: Games necklace: Corporeal Beast, 2. Lands inside, already past the cave]", box);
+	}
+
+	@Test
+	public void turningBackAtTheEntranceIsNotGoingIn()
+	{
+		toVorkath();
+		me = BOAT;
+		route.tick();
+		for (int y = 3695; y > 3680; y -= 2)
+		{
+			me = new WorldPoint(2640, y, 0);
+			assertFalse(route.tick());
+		}
+		assertTrue(box, box.contains("> 3. Right-click Torfinn"));
+		assertEquals(1, pins.size());
+	}
+
+	@Test
+	public void withoutABossToWaitForGoingInIsEnough()
+	{
+		RouteClick cave = new RouteClick("Cave entrance", "Enter", new WorldPoint(2437, 5166, 0), "Go in at the cave entrance");
+		WorldPoint outside = new WorldPoint(2438, 5168, 0);
+		route.show("TzTok-Jad", outside, Collections.emptyList(), new RouteClick.End(Collections.singletonList(cave), Collections.emptyList()));
+		me = outside;
+		assertFalse(route.tick());
+		me = new WorldPoint(2438, 5170, 0); // a step away
+		assertFalse(route.tick());
+		me = new WorldPoint(2413, 5117, 0);
+		assertTrue(route.tick());
+		assertEquals("You're at TzTok-Jad null", box);
+	}
+
+	@Test
+	public void aBossInTheOpenIsReachedWhenItIsInView()
+	{
+		WorldPoint field = new WorldPoint(2976, 3858, 0);
+		route.show("Chaos Fanatic", field, Collections.emptyList(), new RouteClick.End(Collections.emptyList(), Collections.singletonList("Chaos Fanatic")));
+		me = field;
+		assertFalse(route.tick()); // not back yet from its last death
+		assertEquals("Chaos Fanatic Nearly there [Follow the route your map plugin draws.]", box);
+		near.put("Chaos Fanatic", field);
+		assertTrue(route.tick());
+	}
+
+	@Test
+	public void outlinesWhatToClickOnTheWayToo()
+	{
+		RouteSteps.Way way = new RouteSteps.Way("Varrock teleport", new WorldPoint(3213, 3424, 0), Collections.singletonList("Climb down the manhole"));
+		way.clicks = Collections.singletonList(MANHOLE);
+		RouteSteps.Way other = new RouteSteps.Way("Ring of the elements", new WorldPoint(3288, 3468, 0), Collections.singletonList("Climb down the manhole"));
+		other.clicks = Collections.singletonList(MANHOLE);
+		route.show("Moss giants", new WorldPoint(3160, 9900, 0), Arrays.asList(way, other), RouteClick.End.NONE);
+		assertEquals(Collections.singletonList(MANHOLE), outlined);
+		me = new WorldPoint(3160, 9900, 0);
+		assertTrue(route.tick());
+		assertEquals("You're there: Moss giants Climb down the manhole", box);
+		assertEquals(Collections.emptyList(), outlined);
+	}
+
+	@Test
+	public void theArrivalStaysOnScreenForAWhile()
+	{
+		route.show("Vorkath", VORKATH, Collections.emptyList(), RouteClick.End.NONE);
+		me = VORKATH;
+		assertTrue(route.tick());
+		for (int i = 0; i < 15; i++)
+		{
+			assertFalse(route.tick());
+			assertEquals("You're there: Vorkath null", box);
+		}
+		route.tick();
+		assertNull(box);
+	}
+
+	@Test
+	public void clearingTakesTheArrivalAndTheOutlineOff()
+	{
+		toVorkath();
+		route.clear();
+		assertNull(box);
+		assertEquals(Collections.emptyList(), outlined);
+		route.show("Vorkath", VORKATH, Collections.emptyList(), RouteClick.End.NONE);
+		me = VORKATH;
+		route.tick();
 		route.clear();
 		assertNull(box);
 	}
@@ -291,13 +467,13 @@ public class SentRouteTest
 	public void saysWhatToDoOnArrival()
 	{
 		RouteSteps.Way boots = new RouteSteps.Way("Fremennik sea boots", new WorldPoint(2643, 3675, 0), Arrays.asList("Run about 22 steps", "Torfinn's boat: He sails you to Ungael"));
-		route.show("Vorkath", VORKATH, Collections.singletonList(boots));
+		route.show("Vorkath", VORKATH, Collections.singletonList(boots), RouteClick.End.NONE);
 		me = VORKATH;
 		assertTrue(route.tick());
-		assertEquals("Torfinn's boat: He sails you to Ungael", route.next());
-		route.show("Vorkath", VORKATH, Collections.emptyList());
+		assertEquals("You're there: Vorkath. Torfinn's boat: He sails you to Ungael", route.arrived());
+		route.show("Vorkath", VORKATH, Collections.emptyList(), RouteClick.End.NONE);
 		assertTrue(route.tick());
-		assertNull(route.next());
+		assertEquals("You're there: Vorkath.", route.arrived());
 	}
 
 	@Test

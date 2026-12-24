@@ -38,6 +38,8 @@ class SiteSends
 	private static final int MAX_STEP = 160;
 	private static final int MAX_WAYS = 3;
 	private static final int MAX_STEPS = 12;
+	private static final int MAX_CLICKS = 3;
+	private static final int MAX_BOSSES = 4;
 	private static final int MAX_ITEMS = 80;
 	/* The bank's cells a setup may fill, eight to a row. */
 	private static final int MAX_CELL = 399;
@@ -51,6 +53,8 @@ class SiteSends
 		final Map<Integer, Integer> cells;
 		/* The website's teleports and steps to a place. */
 		List<RouteSteps.Way> ways = Collections.emptyList();
+		/* What to click at the place, and the boss to look for. */
+		RouteClick.End end = RouteClick.End.NONE;
 		/* What to call a setup's tab, and the item to draw on it (0 for the weapon). */
 		String tab;
 		int icon;
@@ -177,8 +181,7 @@ class SiteSends
 	{
 		if (route.tick())
 		{
-			String next = route.next();
-			say.accept("Nib Tracker: you're there." + (next == null ? "" : " " + next));
+			say.accept("Nib Tracker: " + route.arrived());
 			routeName = null;
 			show();
 		}
@@ -270,7 +273,7 @@ class SiteSends
 		if (s.place != null)
 		{
 			routeName = s.name;
-			say.accept(route.show(s.name, s.place, s.ways)
+			say.accept(route.show(s.name, s.place, s.ways, s.end)
 				? "Nib Tracker: showing the way to " + s.name + "."
 				: "Nib Tracker: " + s.name + " is marked on your world map. For a route to walk, add Shortest Path or Reimagined World Map from the Plugin Hub.");
 		}
@@ -365,6 +368,11 @@ class SiteSends
 			}
 			Send s = new Send(id, name, place, null);
 			s.ways = d.has("ways") ? ways(d.getAsJsonArray("ways")) : s.ways;
+			if (d.has("click") || d.has("see"))
+			{
+				s.end = new RouteClick.End(d.has("click") ? clicks(d.getAsJsonArray("click"), MAX_CLICKS, true) : Collections.emptyList(),
+					d.has("see") ? names(d.getAsJsonArray("see")) : Collections.emptyList());
+			}
 			return s;
 		}
 		if ("setup".equals(kind))
@@ -426,7 +434,41 @@ class SiteSends
 			}
 			if (land != null && !name.isEmpty() && out.size() < MAX_WAYS)
 			{
-				out.add(new RouteSteps.Way(name, land, steps));
+				RouteSteps.Way way = new RouteSteps.Way(name, land, steps);
+				way.clicks = w.has("c") ? clicks(w.getAsJsonArray("c"), MAX_STEPS, false) : way.clicks;
+				way.inside = w.has("in") && w.get("in").getAsBoolean();
+				out.add(way);
+			}
+		}
+		return out;
+	}
+
+	/** What to click: {@code say} for the ones that are steps of their own. */
+	private static List<RouteClick> clicks(JsonArray from, int max, boolean say)
+	{
+		List<RouteClick> out = new ArrayList<>();
+		for (JsonElement e : from)
+		{
+			JsonObject c = e.getAsJsonObject();
+			WorldPoint at = place(c);
+			String step = say ? text(c.get("s"), MAX_STEP) : null;
+			if (at != null && out.size() < max && (step == null || !step.isEmpty()))
+			{
+				out.add(new RouteClick(text(c.get("n"), MAX_NAME), text(c.get("o"), MAX_TAB), at, step));
+			}
+		}
+		return out;
+	}
+
+	private static List<String> names(JsonArray from)
+	{
+		List<String> out = new ArrayList<>();
+		for (JsonElement e : from)
+		{
+			String n = text(e, MAX_NAME);
+			if (!n.isEmpty() && out.size() < MAX_BOSSES)
+			{
+				out.add(n);
 			}
 		}
 		return out;

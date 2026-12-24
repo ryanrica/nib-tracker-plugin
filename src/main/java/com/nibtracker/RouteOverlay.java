@@ -21,7 +21,9 @@ class RouteOverlay extends OverlayPanel
 {
 	private static final int WIDTH = 190;
 	private static final Color HEADING = new Color(0xD8, 0xB6, 0x6A);
+	private static final Color NOW = new Color(0xFF, 0xC8, 0x3D);
 	private static final Color STEP = new Color(0xF2, 0xEF, 0xE6);
+	private static final Color THERE = new Color(0x6F, 0xE0, 0x8A);
 	private static final Color DONE = new Color(0x8A, 0x86, 0x7C);
 
 	private volatile Runnable built;
@@ -48,7 +50,19 @@ class RouteOverlay extends OverlayPanel
 			panelComponent.getChildren().add(LineComponent.builder().left("Distance").leftColor(DONE).right(left).rightColor(STEP).build());
 			for (RouteSteps.Line l : lines)
 			{
-				panelComponent.getChildren().add(LineComponent.builder().left(l.text).leftColor(l.done ? DONE : STEP).build());
+				panelComponent.getChildren().add(LineComponent.builder().left(l.text).leftColor(l.done ? DONE : l.now ? NOW : STEP).build());
+			}
+		};
+	}
+
+	/** In place of the steps once the player is there: green, so it doesn't pass unseen. */
+	void there(String text, String next)
+	{
+		built = () -> {
+			panelComponent.getChildren().add(TitleComponent.builder().text(text).color(THERE).build());
+			if (next != null)
+			{
+				panelComponent.getChildren().add(LineComponent.builder().left(next).leftColor(STEP).build());
 			}
 		};
 	}

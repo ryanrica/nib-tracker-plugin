@@ -95,8 +95,11 @@ Tracker** on). Then press **Send to RuneLite** in Nib Tracker and click back int
   [Shortest Path](https://github.com/Skretzo/shortest-path) or
   [Reimagined World Map](https://github.com/Maiz19/reimagined-world-map) on, it plans the route from where you
   stand; without either, the game's hint arrow points at the place. Keep only one of the two on: with both, Reimagined
-  World Map's own map also shows Shortest Path's route as a dashed line, and it asks you in the chat to pick one. The marks go
-  when you arrive, and the chat says what to do next. A route ends at the way in to a boss, never inside the fight.
+  World Map's own map also shows Shortest Path's route as a dashed line, and it asks you in the chat to pick one. When you
+  get close, who or what to click is outlined, with the option to pick over it: Torfinn and his Ungael, a cave, a ladder. The
+  plugin never clicks for you or changes your menus, and **Outline what to click** turns it off. The box stays until you're past
+  the way in and the boss is in view (or just inside, for raids and wave fights), then turns green and says "You're at
+  Vorkath". Everything is gone after that: a route ends at the way in to a boss, never inside the fight.
 - **A gear setup** becomes a tag tab in your bank, through RuneLite's own **Bank Tags** plugin, and opens the next time your
   bank is open. It has the boss's name, with its pet as the picture. **Bank tag tabs** picks between one tab that each new
   setup replaces and a tab for each boss. They're ordinary tag tabs: change, rename or delete them as you like. Your other

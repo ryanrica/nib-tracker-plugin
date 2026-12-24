@@ -85,6 +85,17 @@ public interface NibTrackerConfig extends Config
 		return true;
 	}
 
+	@ConfigItem(
+		keyName = "routeOutline",
+		name = "Outline what to click",
+		description = "While a place from the website is being shown, outline who or what to click on the way when you get close: a boat, a cave, a ladder. It stops once you're at the boss.",
+		position = 5
+	)
+	default boolean routeOutline()
+	{
+		return true;
+	}
+
 	/* The bank tabs made from the website, separated by commas, and the one the next setup replaces: no other tab is written to. */
 	String SENT_TAB_NAMES = "sentTabNames", SENT_TAB = "sentTab";
 

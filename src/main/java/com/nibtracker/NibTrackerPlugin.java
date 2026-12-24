@@ -37,6 +37,10 @@ import net.runelite.api.events.GameTick;
 import net.runelite.api.events.StatChanged;
 import net.runelite.api.gameval.VarbitID;
 import net.runelite.client.callback.ClientThread;
+import net.runelite.client.chat.ChatColorType;
+import net.runelite.client.chat.ChatMessageBuilder;
+import net.runelite.client.chat.ChatMessageManager;
+import net.runelite.client.chat.QueuedMessage;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.config.RuneScapeProfileType;
 import net.runelite.client.eventbus.EventBus;
@@ -147,6 +151,12 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 	@Inject
 	private RouteOverlay routeOverlay;
 
+	@Inject
+	private RouteClickOverlay routeClickOverlay;
+
+	@Inject
+	private ChatMessageManager chatMessages;
+
 	private NavigationButton goalsButton;
 
 	/** An event waiting to be sent, with the character and profile it belongs to. */
@@ -212,7 +222,7 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 		GoalsPanel panel = new GoalsPanel(itemManager, skillIconManager);
 		goals.start(this, panel);
 		panel.onSends(() -> clientThread.invoke(sends::check), () -> clientThread.invoke(sends::clearRoute), () -> clientThread.invoke(sends::openSetup));
-		clientThread.invoke(() -> sends.start(this::active, this::chat, shown -> SwingUtilities.invokeLater(() -> panel.showSends(shown))));
+		clientThread.invoke(() -> sends.start(this::active, this::chatInColour, shown -> SwingUtilities.invokeLater(() -> panel.showSends(shown))));
 		goalsButton = NavigationButton.builder()
 			.tooltip("Nib Tracker goals")
 			.icon(goalsIcon())
@@ -223,6 +233,7 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 		overlayManager.add(goalOverlay);
 		routeOverlay.onClear(() -> clientThread.invoke(sends::clearRoute));
 		overlayManager.add(routeOverlay);
+		overlayManager.add(routeClickOverlay);
 		ticker = executor.scheduleWithFixedDelay(this::tick, 2, 1, TimeUnit.SECONDS);
 		if (client.getGameState() == GameState.LOGGED_IN)
 		{
@@ -241,6 +252,7 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 		clientToolbar.removeNavigation(goalsButton);
 		overlayManager.remove(goalOverlay);
 		overlayManager.remove(routeOverlay);
+		overlayManager.remove(routeClickOverlay);
 		goalsButton = null;
 		for (Object t : trackers())
 		{
@@ -987,6 +999,15 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 	{
 		JsonElement v = settings.get(key);
 		return v != null && v.isJsonPrimitive() ? v.getAsInt() : fallback;
+	}
+
+	/** In the player's highlight colour, for what they asked for from the website: plain white is easy to miss. */
+	private void chatInColour(String msg)
+	{
+		chatMessages.queue(QueuedMessage.builder()
+			.type(ChatMessageType.CONSOLE)
+			.runeLiteFormattedMessage(new ChatMessageBuilder().append(ChatColorType.HIGHLIGHT).append(msg).build())
+			.build());
 	}
 
 	private void chat(String msg)
