@@ -186,14 +186,16 @@ class SentRoute
 	{
 		if (end.clicks.isEmpty())
 		{
-			return end.bosses.isEmpty() ? atWayIn : near(end.bosses);
+			return end.bosses.isEmpty() ? atWayIn : seen(end.bosses) != null;
 		}
 		if (end.bosses.isEmpty())
 		{
 			return stage == RouteSteps.Stage.INSIDE;
 		}
 		boolean past = stage != RouteSteps.Stage.WALK || me.distanceTo2D(to) > ELSEWHERE;
-		return past && !atWayIn && near(end.bosses);
+		WorldPoint boss = past && !atWayIn ? seen(end.bosses) : null;
+		/* Seen over the last thing to climb or open isn't there yet: the player has to be nearer than that is. */
+		return boss != null && me.distanceTo2D(boss) < end.clicks.get(end.clicks.size() - 1).at.distanceTo2D(boss);
 	}
 
 	/** What to say in the chat, once tick() has said the player arrived. */
@@ -260,9 +262,10 @@ class SentRoute
 		clicks.look(what);
 	}
 
-	boolean near(Collection<String> npcs)
+	/** Where one of these bosses is, or null when none is in view. */
+	WorldPoint seen(Collection<String> npcs)
 	{
-		return clicks.near(npcs);
+		return clicks.seen(npcs);
 	}
 
 	/* The arrow is shared with the game (one at a time), so it's only set when there is none. */

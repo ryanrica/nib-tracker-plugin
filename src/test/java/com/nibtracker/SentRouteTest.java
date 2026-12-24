@@ -35,7 +35,7 @@ public class SentRouteTest
 	private boolean steps = true;
 	private List<String> carried = Collections.emptyList();
 	private WorldPoint me = new WorldPoint(3200, 3200, 0);
-	private final Set<String> near = new HashSet<>();
+	private final Map<String, WorldPoint> near = new HashMap<>();
 	private List<RouteClick> outlined = Collections.emptyList();
 	private final Set<String> on = new HashSet<>(Collections.singletonList("Shortest Path"));
 	private final Map<String, String> settings = new HashMap<>();
@@ -106,9 +106,9 @@ public class SentRouteTest
 		}
 
 		@Override
-		boolean near(java.util.Collection<String> npcs)
+		WorldPoint seen(java.util.Collection<String> npcs)
 		{
-			return npcs.stream().anyMatch(near::contains);
+			return npcs.stream().map(near::get).filter(java.util.Objects::nonNull).findFirst().orElse(null);
 		}
 
 		@Override
@@ -307,6 +307,7 @@ public class SentRouteTest
 		assertNull(box);
 	}
 
+	private static final WorldPoint ASLEEP = new WorldPoint(2272, 4065, 0);
 	private static final WorldPoint BOAT = new WorldPoint(2640, 3697, 0);
 	private static final WorldPoint UNGAEL = new WorldPoint(2277, 4034, 0);
 	private static final RouteClick TORFINN = new RouteClick("Torfinn", "Ungael", new WorldPoint(2641, 3697, 0), "Right-click Torfinn, then Ungael");
@@ -333,7 +334,11 @@ public class SentRouteTest
 		assertFalse(route.tick());
 		assertEquals("Vorkath Nearly there [[x] 1. Teleport: Fremennik sea boots, [x] 2. Run about 22 steps, [x] 3. Right-click Torfinn, then Ungael, > 4. Climb over the ice chunks]", box);
 		assertEquals(0, pins.size()); // the place on the map is behind you
-		near.add("Vorkath");
+		near.put("Vorkath", ASLEEP);
+		me = new WorldPoint(2272, 4051, 0); // in view over the ice, which is still in the way
+		assertFalse(route.tick());
+		assertEquals(Arrays.asList(TORFINN, ICE), outlined);
+		me = new WorldPoint(2272, 4055, 0);
 		assertTrue(route.tick());
 		assertEquals("You're at Vorkath null", box);
 		assertEquals(Collections.emptyList(), outlined); // nothing is pointed out in a fight
@@ -344,7 +349,7 @@ public class SentRouteTest
 	public void aBossSeenBeforeTheEntranceIsNotReached()
 	{
 		toVorkath();
-		near.add("Vorkath");
+		near.put("Vorkath", ASLEEP);
 		me = new WorldPoint(2643, 3675, 0);
 		assertFalse(route.tick());
 		me = BOAT;
@@ -357,7 +362,7 @@ public class SentRouteTest
 		toVorkath();
 		me = new WorldPoint(2272, 4060, 0);
 		assertFalse(route.tick());
-		near.add("Vorkath");
+		near.put("Vorkath", ASLEEP);
 		assertTrue(route.tick());
 	}
 
@@ -410,7 +415,7 @@ public class SentRouteTest
 		me = field;
 		assertFalse(route.tick()); // not back yet from its last death
 		assertEquals("Chaos Fanatic Nearly there [Follow the route your map plugin draws.]", box);
-		near.add("Chaos Fanatic");
+		near.put("Chaos Fanatic", field);
 		assertTrue(route.tick());
 	}
 

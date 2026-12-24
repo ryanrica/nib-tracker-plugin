@@ -98,14 +98,14 @@ class RouteClickOverlay extends Overlay
 		found = now;
 	}
 
-	/** Whether someone by one of these names is in view. */
-	boolean near(Collection<String> names)
+	/** Where someone by one of these names is, on the main map even inside an instance; null when none is in view. */
+	WorldPoint seen(Collection<String> names)
 	{
 		return client.getTopLevelWorldView().npcs().stream()
-			.filter(Objects::nonNull)
-			.map(NPC::getName)
-			.filter(Objects::nonNull)
-			.anyMatch(n -> names.stream().anyMatch(want -> want.equalsIgnoreCase(Text.removeTags(n).replace('\u00a0', ' '))));
+			.filter(n -> n != null && n.getName() != null)
+			.filter(n -> names.stream().anyMatch(want -> want.equalsIgnoreCase(Text.removeTags(n.getName()).replace('\u00a0', ' '))))
+			.map(n -> WorldPoint.fromLocalInstance(client, n.getLocalLocation()))
+			.findFirst().orElse(null);
 	}
 
 	/** What's outlined now, for the tests. */

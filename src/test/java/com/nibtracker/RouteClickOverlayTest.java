@@ -1,8 +1,7 @@
 package com.nibtracker;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertNull;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
@@ -24,6 +23,7 @@ import net.runelite.api.Scene;
 import net.runelite.api.Tile;
 import net.runelite.api.WallObject;
 import net.runelite.api.WorldView;
+import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.coords.WorldPoint;
 import org.junit.Test;
 
@@ -60,6 +60,7 @@ public class RouteClickOverlayTest
 			case "getLocalPlayer":
 				return of(Player.class, "getWorldLocation", me);
 			case "getTopLevelWorldView":
+			case "getWorldView":
 				return view;
 			case "getObjectDefinition":
 				return things.get((Integer) args[0]);
@@ -92,7 +93,7 @@ public class RouteClickOverlayTest
 
 	private void npc(String name, int x, int y, String... actions)
 	{
-		npcs.add(of(NPC.class, "getName", name, "getWorldLocation", new WorldPoint(x, y, 0), "getTransformedComposition",
+		npcs.add(of(NPC.class, "getName", name, "getWorldLocation", new WorldPoint(x, y, 0), "getLocalLocation", LocalPoint.fromWorld(view, x, y), "getTransformedComposition",
 			of(NPCComposition.class, "getName", name, "getActions", actions)));
 	}
 
@@ -167,7 +168,7 @@ public class RouteClickOverlayTest
 	public void knowsWhenTheBossIsInView()
 	{
 		npc("Vor\u00a0kath", 2641, 3697);
-		assertTrue(overlay.near(Collections.singletonList("vor kath")));
-		assertFalse(overlay.near(Collections.singletonList("Zulrah")));
+		assertEquals(DOCK, overlay.seen(Collections.singletonList("vor kath")));
+		assertNull(overlay.seen(Collections.singletonList("Zulrah")));
 	}
 }
