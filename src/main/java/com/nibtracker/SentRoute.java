@@ -3,6 +3,7 @@ package com.nibtracker;
 import java.awt.image.BufferedImage;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,7 +30,8 @@ import net.runelite.client.util.ImageUtil;
  * listens to it too) asks them to plan the way there from where the player stands; without either, a hint arrow points at
  * it. A pin marks it on the world map either way. With both on, each would draw a route of its own, so in game only the
  * one that Reimagined World Map is set to plan with is drawn; its own map still adds Shortest Path's, dashed, whatever
- * is asked here. The website's steps for the way show in a box on the game screen. Client thread only.
+ * is asked here. The website's steps for the way show in a box on the game screen, with an outline round what to click, until
+ * the player is past the way in and the boss is in view. Client thread only.
  */
 @Singleton
 class SentRoute
@@ -44,6 +46,12 @@ class SentRoute
 		"showBankPickupInfo", "highlightBankPickupItems", "highlightInventoryItems", "highlightSpellbookSpells");
 	/* Close enough to have arrived, in tiles. */
 	private static final int ARRIVED = 5;
+	/* Further in a tick than anyone runs, so a door, a boat or a cave took them; and how close to the way in that must start. */
+	private static final int STEP = 4, BY = 12;
+	/* A boss in view this far from the way in was reached another way, such as a teleport that lands inside. */
+	private static final int ELSEWHERE = 40;
+	/* How many ticks the box says the player is there: about ten seconds. */
+	private static final int THERE_FOR = 16;
 
 	private final Client client;
 	private final EventBus eventBus;
@@ -52,12 +60,19 @@ class SentRoute
 	private final ConfigManager configManager;
 	private final ItemManager itemManager;
 	private final RouteOverlay overlay;
+	private final RouteClickOverlay clicks;
 	private final NibTrackerConfig config;
 
 	private WorldPoint to;
 	private RouteSteps steps;
-	/* What to do at the place the player last arrived at. */
-	private String next;
+	private RouteClick.End end = RouteClick.End.NONE;
+	private RouteSteps.Stage stage = RouteSteps.Stage.WALK;
+	/* Where the player was a tick ago. */
+	private WorldPoint last;
+	/* What the website named to click, on the way and at the end. */
+	private List<RouteClick> toClick = Collections.emptyList();
+	private String arrived;
+	private int thereFor;
 	private WorldMapPoint pin;
 	/* Whether this plugin points the way itself, as no planner is on. */
 	private boolean arrow;
@@ -66,7 +81,7 @@ class SentRoute
 
 	@Inject
 	SentRoute(Client client, EventBus eventBus, WorldMapPointManager mapPoints, PluginManager pluginManager, ConfigManager configManager,
-		ItemManager itemManager, RouteOverlay overlay, NibTrackerConfig config)
+		ItemManager itemManager, RouteOverlay overlay, RouteClickOverlay clicks, NibTrackerConfig config)
 	{
 		this.client = client;
 		this.eventBus = eventBus;
@@ -75,14 +90,20 @@ class SentRoute
 		this.configManager = configManager;
 		this.itemManager = itemManager;
 		this.overlay = overlay;
+		this.clicks = clicks;
 		this.config = config;
 	}
 
 	/** Shows the way to a place, in place of the last one. True when a map plugin is on to plan the route. */
-	boolean show(String name, WorldPoint place, List<RouteSteps.Way> ways)
+	boolean show(String name, WorldPoint place, List<RouteSteps.Way> ways, RouteClick.End end)
 	{
 		unmark();
 		to = place;
+		thereFor = 0;
+		this.end = end;
+		stage = RouteSteps.Stage.WALK;
+		last = null;
+		toClick = Stream.concat(ways.stream().flatMap(w -> w.clicks.stream()), end.clicks.stream()).distinct().collect(Collectors.toList());
 		pin = WorldMapPoint.builder()
 			.worldPoint(place)
 			.image(pinImage())
@@ -107,43 +128,84 @@ class SentRoute
 			ask.put("config", DRAWN.stream().collect(Collectors.toMap(k -> k, k -> false)));
 		}
 		eventBus.post(new PluginMessage(PLANNER, "path", ask));
-		steps = new RouteSteps(name, place, ways, arrow ? "Follow the yellow arrow, or the pin on your world map." : "Follow the route your map plugin draws.");
+		steps = new RouteSteps(name, place, ways, end.clicks, arrow ? "Follow the yellow arrow, or the pin on your world map." : "Follow the route your map plugin draws.");
 		box();
 		return !arrow;
 	}
 
-	/** True on the tick the player arrives: the marks come down. A planner clears its own path, but not what it was asked not to draw. */
+	/** True on the tick the player arrives: the marks come down, and the box says so for a while. */
 	boolean tick()
 	{
 		if (to == null)
 		{
+			if (thereFor > 0 && --thereFor == 0)
+			{
+				box(null, null, null);
+			}
 			return false;
 		}
-		WorldPoint me = here();
-		if (me != null && me.distanceTo(to) <= ARRIVED)
+		WorldPoint me = here(), was = last;
+		last = me;
+		boolean atWayIn = me != null && me.distanceTo(to) <= ARRIVED;
+		if (atWayIn)
 		{
-			next = steps.last();
+			stage = RouteSteps.Stage.WAY_IN;
+			hush();
+		}
+		else if (me != null && stage == RouteSteps.Stage.WAY_IN && was != null && !end.clicks.isEmpty() && me.distanceTo(was) > STEP && was.distanceTo(to) <= BY)
+		{
+			stage = RouteSteps.Stage.INSIDE;
+			marksDown();
+		}
+		if (me != null && arrived(me, atWayIn))
+		{
+			boolean boss = end != RouteClick.End.NONE;
+			String next = boss ? null : steps.last(), at = (boss ? "You're at " : "You're there: ") + steps.name;
+			arrived = at + "." + (next == null ? "" : " " + next);
 			unmark();
-			if (quiet)
+			if (config.routeSteps())
 			{
-				quiet = false;
-				eventBus.post(new PluginMessage(PLANNER, "clear"));
+				there(at, next);
+				thereFor = THERE_FOR;
 			}
 			return true;
 		}
-		point();
+		if (stage != RouteSteps.Stage.INSIDE)
+		{
+			point();
+		}
 		box();
 		return false;
 	}
 
-	/** What to do now, once tick() has said the player arrived: the website's last step, or null when it has none. */
-	String next()
+	/**
+	 * A place without a way in is reached at its tile. A boss is reached when it's in view, past the way in if it has one; where
+	 * it only comes out later, going in is enough.
+	 */
+	private boolean arrived(WorldPoint me, boolean atWayIn)
 	{
-		return next;
+		if (end.clicks.isEmpty())
+		{
+			return end.bosses.isEmpty() ? atWayIn : near(end.bosses);
+		}
+		if (end.bosses.isEmpty())
+		{
+			return stage == RouteSteps.Stage.INSIDE;
+		}
+		boolean past = stage != RouteSteps.Stage.WALK || me.distanceTo2D(to) > ELSEWHERE;
+		return past && !atWayIn && near(end.bosses);
+	}
+
+	/** What to say in the chat, once tick() has said the player arrived. */
+	String arrived()
+	{
+		return arrived;
 	}
 
 	void clear()
 	{
+		thereFor = 0;
+		box(null, null, null);
 		if (to != null)
 		{
 			unmark();
@@ -152,16 +214,27 @@ class SentRoute
 		}
 	}
 
+	/* A planner clears its own path on arrival, but not what it was asked not to draw. */
+	private void hush()
+	{
+		if (quiet)
+		{
+			quiet = false;
+			eventBus.post(new PluginMessage(PLANNER, "clear"));
+		}
+	}
+
 	/* The steps on the game screen, unless the player turned them off. */
 	private void box()
 	{
+		outline(config.routeOutline() ? toClick : Collections.emptyList());
 		if (!config.routeSteps())
 		{
 			box(null, null, null);
 			return;
 		}
 		WorldPoint me = here();
-		box(steps.name, steps.left(me), steps.lines(me, carried()));
+		box(steps.name, stage == RouteSteps.Stage.WALK ? steps.left(me) : "Nearly there", steps.lines(me, carried(), stage));
 	}
 
 	void box(String name, String left, List<RouteSteps.Line> lines)
@@ -174,6 +247,22 @@ class SentRoute
 		{
 			overlay.show(name, left, lines);
 		}
+	}
+
+	void there(String text, String next)
+	{
+		overlay.there(text, next);
+	}
+
+	/** Outlines what to click, or nothing. */
+	void outline(List<RouteClick> what)
+	{
+		clicks.look(what);
+	}
+
+	boolean near(Collection<String> npcs)
+	{
+		return clicks.near(npcs);
 	}
 
 	/* The arrow is shared with the game (one at a time), so it's only set when there is none. */
@@ -191,15 +280,25 @@ class SentRoute
 		{
 			return;
 		}
-		mapPoints.remove(pin);
+		marksDown();
 		box(null, null, null);
+		outline(Collections.emptyList());
 		steps = null;
+		to = null;
+	}
+
+	/* The pin and the arrow, which are at the way in. */
+	private void marksDown()
+	{
+		if (pin != null)
+		{
+			mapPoints.remove(pin);
+			pin = null;
+		}
 		if (arrow && client.hasHintArrow() && to.equals(client.getHintArrowPoint()))
 		{
 			client.clearHintArrow();
 		}
-		to = null;
-		pin = null;
 		arrow = false;
 	}
 
