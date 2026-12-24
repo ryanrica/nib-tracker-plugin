@@ -53,7 +53,7 @@ class SiteSends
 	/* And a tab of a whole bank, of so many tabs. */
 	private static final int MAX_BANK_CELLS = 1_200;
 	private static final int MAX_BANK_TABS = 8;
-	private static final int MAX_STOPS = 40, MAX_JOBS = 8, MAX_JOB = 120, MAX_PATCHES = 12;
+	private static final int MAX_STOPS = 40, MAX_JOBS = 14, MAX_JOB = 120, MAX_PATCHES = 14;
 
 	/** One thing sent, checked: a route has a place, a setup has its cells (bank cell to item id), a bank has its tabs, a run its stops. */
 	static final class Send
