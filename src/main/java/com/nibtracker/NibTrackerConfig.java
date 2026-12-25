@@ -121,6 +121,31 @@ public interface NibTrackerConfig extends Config
 	{
 	}
 
+	/* The tabs of the last whole bank, which the next one replaces, and its id. */
+	String SENT_BANK_TABS = "sentBankTabs", SENT_BANK = "sentBank";
+
+	@ConfigItem(keyName = SENT_BANK_TABS, name = "", description = "", hidden = true)
+	default String sentBankTabs()
+	{
+		return "";
+	}
+
+	@ConfigItem(keyName = SENT_BANK_TABS, name = "", description = "", hidden = true)
+	default void sentBankTabs(String names)
+	{
+	}
+
+	@ConfigItem(keyName = SENT_BANK, name = "", description = "", hidden = true)
+	default String sentBank()
+	{
+		return "";
+	}
+
+	@ConfigItem(keyName = SENT_BANK, name = "", description = "", hidden = true)
+	default void sentBank(String id)
+	{
+	}
+
 	/* The last setup kept as a tab, so a restart doesn't write it again over the player's own changes. */
 	String SENT_SETUP = "sentSetup";
 

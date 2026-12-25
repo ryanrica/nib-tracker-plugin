@@ -104,8 +104,10 @@ Tracker** on). Then press **Send to RuneLite** in Nib Tracker and click back int
   bank is open. It has the boss's name, with its pet as the picture. **Bank tag tabs** picks between one tab that each new
   setup replaces and a tab for each boss. They're ordinary tag tabs: change, rename or delete them as you like. Your other
   tabs aren't touched: if you already have one called "vorkath", ours is "vorkath nib".
+- **Your whole bank**, laid out on the website, becomes a few tag tabs in the same way, such as "most used", "gear" and
+  "supplies", and opens on the first. Sending it again replaces those tabs only. Tag tabs never move anything in your real bank.
 
-The Goals panel lists what you sent, with **Check now**, **Clear** for the route and **Show in bank** for the setup.
+The Goals panel lists what you sent, with **Check now**, **Clear** for the route and **Show in bank** for the setup and the bank.
 
 ## What is sent
 
@@ -149,7 +151,7 @@ Nib Tracker account by the plugin key. Revoke the key on the Account page at any
 Plain data only: what the Goals panel shows (your goals, daily tasks, farm run order and bingo boards), which of the
 sources above the server wants, a short notice when there's one (picked from a fixed list in the plugin), and a list of
 your own game values and storage to report as they change (under the switches above), and, if you turn it on, the last
-place and gear setup you sent from the website (a name with map coordinates or item ids). Game messages are only read with
+place, gear setup and bank layout you sent from the website (names with map coordinates or item ids). Game messages are only read with
 the patterns built into the plugin. The plugin never downloads or runs code. Clicking a goal opens a page in your web browser (Nib Tracker or the OSRS Wiki); nothing opens on its own.
 
 This plugin submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers.

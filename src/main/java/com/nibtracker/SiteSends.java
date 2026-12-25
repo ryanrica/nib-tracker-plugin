@@ -24,8 +24,8 @@ import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.util.Text;
 
 /**
- * What the player pressed "Send to RuneLite" on in Nib Tracker: a place to travel to, or a gear setup for the bank. Off
- * unless the player turns it on. The website says that something is waiting in the replies the plugin gets anyway; only then,
+ * What the player pressed "Send to RuneLite" on in Nib Tracker: a place to travel to, a gear setup for the bank or a
+ * whole bank laid out in tabs. Off unless the player turns it on. The website says that something is waiting in the replies the plugin gets anyway; only then,
  * or when the player comes back to RuneLite, logs in or presses Check now, does it ask, never on a timer. It sends nothing but
  * the plugin key and the ids it already has. Client thread, apart from where noted.
  */
@@ -39,6 +39,7 @@ class SiteSends
 	private static final long QUIET_MS = 75_000;
 	/* Client ticks (20 ms) without a mouse move or key that count as having been away: five seconds. */
 	private static final int AWAY = 250;
+	private static final String ROUTE = "route", SETUP = "setup", BANK = "bank";
 	private static final int MAX_NAME = 80;
 	private static final int MAX_TAB = 40;
 	private static final int MAX_STEP = 160;
@@ -49,11 +50,15 @@ class SiteSends
 	private static final int MAX_ITEMS = 80;
 	/* The bank's cells a setup may fill, eight to a row. */
 	private static final int MAX_CELL = 399;
+	/* And a tab of a whole bank, of so many tabs. */
+	private static final int MAX_BANK_CELLS = 1_200;
+	private static final int MAX_BANK_TABS = 8;
 
-	/** One thing sent, checked: a route has a place, a setup has its cells (bank cell to item id). */
+	/** One thing sent, checked: a route has a place, a setup has its cells (bank cell to item id), a bank has its tabs. */
 	static final class Send
 	{
 		final String id;
+		final String kind;
 		final String name;
 		final WorldPoint place;
 		final Map<Integer, Integer> cells;
@@ -64,9 +69,11 @@ class SiteSends
 		/* What to call a setup's tab, and the item to draw on it (0 for the weapon). */
 		String tab;
 		int icon;
+		List<SentSetup.Tab> tabs = Collections.emptyList();
 
-		private Send(String id, String name, WorldPoint place, Map<Integer, Integer> cells)
+		private Send(String kind, String id, String name, WorldPoint place, Map<Integer, Integer> cells)
 		{
+			this.kind = kind;
 			this.id = id;
 			this.name = name;
 			this.place = place;
@@ -81,12 +88,14 @@ class SiteSends
 	{
 		final String route;
 		final String setup;
+		final String bank;
 		final String note;
 
-		Shown(String route, String setup, String note)
+		Shown(String route, String setup, String bank, String note)
 		{
 			this.route = route;
 			this.setup = setup;
+			this.bank = bank;
 			this.note = note;
 		}
 	}
@@ -114,9 +123,10 @@ class SiteSends
 	private boolean back;
 	private ScheduledFuture<?> later;
 	/* The last id of each kind, so the server doesn't send it again. */
-	private final Map<Boolean, String> have = new LinkedHashMap<>();
+	private final Map<String, String> have = new LinkedHashMap<>();
 	private String routeName;
 	private String setupName;
+	private String bankName;
 	private String note = "";
 
 	@Inject
@@ -142,7 +152,7 @@ class SiteSends
 		back = false;
 		asking = false;
 		setup.start();
-		haveSetup();
+		haveTabs();
 		show();
 	}
 
@@ -153,11 +163,16 @@ class SiteSends
 		onWith = null;
 	}
 
-	private void haveSetup()
+	/** What's kept as tabs from another day. */
+	private void haveTabs()
 	{
 		if (!config.sentSetup().isEmpty())
 		{
-			have.put(false, config.sentSetup());
+			have.put(SETUP, config.sentSetup());
+		}
+		if (!config.sentBank().isEmpty())
+		{
+			have.put(BANK, config.sentBank());
 		}
 	}
 
@@ -170,7 +185,7 @@ class SiteSends
 			return;
 		}
 		forget();
-		haveSetup();
+		haveTabs();
 		onWith = key;
 		show();
 		ask(true);
@@ -263,6 +278,12 @@ class SiteSends
 		setup.open();
 	}
 
+	/** The same for a whole bank: its first tab. */
+	void openBank()
+	{
+		setup.openBank();
+	}
+
 	/** The key to ask with, or null when the player hasn't turned this on. */
 	private String key()
 	{
@@ -326,22 +347,34 @@ class SiteSends
 
 	private void take(Send s)
 	{
-		have.put(s.place != null, s.id);
-		if (s.place != null)
+		have.put(s.kind, s.id);
+		switch (s.kind)
 		{
-			routeName = s.name;
-			say.accept(route.show(s.name, s.place, s.ways, s.end)
-				? "Nib Tracker: showing the way to " + s.name + "."
-				: "Nib Tracker: " + s.name + " is marked on your world map. For a route to walk, add Shortest Path or Reimagined World Map from the Plugin Hub.");
+			case ROUTE:
+				routeName = s.name;
+				say.accept(route.show(s.name, s.place, s.ways, s.end)
+					? "Nib Tracker: showing the way to " + s.name + "."
+					: "Nib Tracker: " + s.name + " is marked on your world map. For a route to walk, add Shortest Path or Reimagined World Map from the Plugin Hub.");
+				break;
+			case SETUP:
+				setupName = s.name;
+				config.sentSetup(s.id);
+				say.accept(setup.show(s.tab, s.icon, s.cells)
+					? "Nib Tracker: \"" + s.name + "\" is in your bank as the tag tab \"" + setup.tab() + "\"."
+					: "Nib Tracker: \"" + s.name + "\" is saved as the bank tag tab \"" + setup.tab() + "\". Turn on RuneLite's Bank Tags plugin to see it.");
+				break;
+			case BANK:
+				config.sentBank(s.id);
+				boolean shown = setup.showBank(s.tabs);
+				bankName = tabCount(setup.bankTabs());
+				say.accept("Nib Tracker: your bank is laid out in " + bankName + (shown ? "." : ". Turn on RuneLite's Bank Tags plugin to see them."));
+				break;
 		}
-		else
-		{
-			setupName = s.name;
-			config.sentSetup(s.id);
-			say.accept(setup.show(s.tab, s.icon, s.cells)
-				? "Nib Tracker: \"" + s.name + "\" is in your bank as the tag tab \"" + setup.tab() + "\"."
-				: "Nib Tracker: \"" + s.name + "\" is saved as the bank tag tab \"" + setup.tab() + "\". Turn on RuneLite's Bank Tags plugin to see it.");
-		}
+	}
+
+	private static String tabCount(int n)
+	{
+		return n == 1 ? "1 tag tab" : n + " tag tabs";
 	}
 
 	private void forget()
@@ -352,6 +385,7 @@ class SiteSends
 		setup.clear();
 		routeName = null;
 		setupName = null;
+		bankName = null;
 		note = "";
 	}
 
@@ -366,7 +400,7 @@ class SiteSends
 
 	private void show()
 	{
-		panel.accept(onWith == null ? null : new Shown(routeName, setupName, note));
+		panel.accept(onWith == null ? null : new Shown(routeName, setupName, bankName, note));
 	}
 
 	long now()
@@ -416,14 +450,14 @@ class SiteSends
 		{
 			return null;
 		}
-		if ("route".equals(kind))
+		if (ROUTE.equals(kind))
 		{
 			WorldPoint place = place(d);
 			if (place == null)
 			{
 				return null;
 			}
-			Send s = new Send(id, name, place, null);
+			Send s = new Send(kind, id, name, place, null);
 			s.ways = d.has("ways") ? ways(d.getAsJsonArray("ways")) : s.ways;
 			if (d.has("click") || d.has("see"))
 			{
@@ -432,7 +466,7 @@ class SiteSends
 			}
 			return s;
 		}
-		if ("setup".equals(kind))
+		if (SETUP.equals(kind))
 		{
 			JsonArray items = d.getAsJsonArray("items");
 			Map<Integer, Integer> cells = new LinkedHashMap<>();
@@ -449,13 +483,44 @@ class SiteSends
 			{
 				return null;
 			}
-			Send s = new Send(id, name, null, cells);
+			Send s = new Send(kind, id, name, null, cells);
 			String tab = d.has("tab") ? text(d.get("tab"), MAX_TAB) : "";
 			s.tab = tab.isEmpty() ? name : tab;
 			s.icon = d.has("icon") ? Math.max(0, d.get("icon").getAsInt()) : 0;
 			return s;
 		}
+		if (BANK.equals(kind))
+		{
+			Send s = new Send(kind, id, name, null, null);
+			s.tabs = tabs(d.getAsJsonArray("tabs"));
+			return s.tabs.isEmpty() ? null : s;
+		}
 		return null;
+	}
+
+	/** A whole bank's tabs, or none when one of them doesn't hold together: half a bank is worse than the one the player has. */
+	private static List<SentSetup.Tab> tabs(JsonArray from)
+	{
+		List<SentSetup.Tab> out = new ArrayList<>();
+		for (JsonElement e : from)
+		{
+			JsonObject t = e.getAsJsonObject();
+			String name = text(t.get("n"), MAX_TAB);
+			String[] ids = t.get("c").getAsString().split(",", -1);
+			int[] cells = new int[ids.length];
+			boolean any = false;
+			for (int i = 0; i < ids.length; i++)
+			{
+				cells[i] = ids[i].isEmpty() ? 0 : Integer.parseInt(ids[i]);
+				any |= cells[i] > 0;
+			}
+			if (name.isEmpty() || !any || ids.length > MAX_BANK_CELLS || from.size() > MAX_BANK_TABS)
+			{
+				return Collections.emptyList();
+			}
+			out.add(new SentSetup.Tab(name, Math.max(0, t.get("i").getAsInt()), cells));
+		}
+		return out;
 	}
 
 	/** Plain text, no longer than it may be. */
