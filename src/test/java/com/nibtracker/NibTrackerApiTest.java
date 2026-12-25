@@ -49,6 +49,24 @@ public class NibTrackerApiTest
 	}
 
 	@Test
+	public void asksForWhatWasSentWithOnlyTheKeyAndWhatItHas() throws Exception
+	{
+		String[] seen = new String[2];
+		OkHttpClient http = new OkHttpClient.Builder().addInterceptor(chain -> {
+			seen[0] = chain.request().url().toString();
+			okio.Buffer b = new okio.Buffer();
+			chain.request().body().writeTo(b);
+			seen[1] = b.readUtf8();
+			return reply(chain.request(), 200, "{\"ok\":true,\"sends\":[]}");
+		}).build();
+		CompletableFuture<JsonObject> done = new CompletableFuture<>();
+		new NibTrackerApi(http, new Gson()).sent("btk_test", java.util.Arrays.asList("a", "b"), done::complete);
+		assertEquals("true", done.get(5, TimeUnit.SECONDS).get("ok").getAsString());
+		assertEquals("https://nibtracker.com/api/plugin/v1/sent", seen[0]);
+		assertEquals("{\"have\":[\"a\",\"b\"]}", seen[1]);
+	}
+
+	@Test
 	public void namesTheCallsThatCanNeverSucceed() throws Exception
 	{
 		assertEquals("bad_request", ingest(answering(400)).get("error").getAsString());

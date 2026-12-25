@@ -8,3 +8,8 @@ nbactions.xml
 nb-configuration.xml
 nbproject/
 *.class
+.env*
+!.env.example
+.dev.vars*
+*.pem
+*.key

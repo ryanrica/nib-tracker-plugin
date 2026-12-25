@@ -1,0 +1,347 @@
+package com.nibtracker;
+
+import java.awt.image.BufferedImage;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import javax.inject.Inject;
+import javax.inject.Singleton;
+import net.runelite.api.Client;
+import net.runelite.api.Player;
+import net.runelite.api.coords.WorldPoint;
+import net.runelite.api.gameval.InventoryID;
+import net.runelite.client.config.ConfigManager;
+import net.runelite.client.eventbus.EventBus;
+import net.runelite.client.events.PluginMessage;
+import net.runelite.client.game.ItemManager;
+import net.runelite.client.plugins.PluginManager;
+import net.runelite.client.ui.overlay.worldmap.WorldMapPoint;
+import net.runelite.client.ui.overlay.worldmap.WorldMapPointManager;
+import net.runelite.client.util.ImageUtil;
+
+/**
+ * A place the player sent from the website, shown in game. Shortest Path's message for other plugins (Reimagined World Map
+ * listens to it too) asks them to plan the way there from where the player stands; without either, a hint arrow points at
+ * it. A pin marks it on the world map either way. With both on, each would draw a route of its own, so in game only the
+ * one that Reimagined World Map is set to plan with is drawn; its own map still adds Shortest Path's, dashed, whatever
+ * is asked here. The website's steps for the way show in a box on the game screen, with an outline round what to click, until
+ * the player is past the way in and the boss is in view. Client thread only.
+ */
+@Singleton
+class SentRoute
+{
+	/* https://github.com/Skretzo/shortest-path/blob/master/docs/Cross-plugin-communication.md */
+	private static final String PLANNER = "shortestpath";
+	private static final String SHORTEST_PATH = "Shortest Path", REIMAGINED = "Reimagined World Map";
+	/* Reimagined World Map's settings: https://github.com/Maiz19/reimagined-world-map */
+	private static final String REIMAGINED_GROUP = "hdmapreforged";
+	/* What Shortest Path draws of a route: the same page's setting overrides, which last until a clear. */
+	private static final List<String> DRAWN = Arrays.asList("drawMap", "drawMinimap", "drawTiles", "showTransportInfo", "showTeleportPulse",
+		"showBankPickupInfo", "highlightBankPickupItems", "highlightInventoryItems", "highlightSpellbookSpells");
+	/* Close enough to have arrived, in tiles. */
+	private static final int ARRIVED = 5;
+	/* Further in a tick than anyone runs, so a door, a boat or a cave took them; and how close to the way in that must start. */
+	private static final int STEP = 4, BY = 12;
+	/* A boss in view this far from the way in was reached another way, such as a teleport that lands inside. */
+	private static final int ELSEWHERE = 40;
+	/* How many ticks the box says the player is there: about ten seconds. */
+	private static final int THERE_FOR = 16;
+
+	private final Client client;
+	private final EventBus eventBus;
+	private final WorldMapPointManager mapPoints;
+	private final PluginManager pluginManager;
+	private final ConfigManager configManager;
+	private final ItemManager itemManager;
+	private final RouteOverlay overlay;
+	private final RouteClickOverlay clicks;
+	private final NibTrackerConfig config;
+
+	private WorldPoint to;
+	private RouteSteps steps;
+	private RouteClick.End end = RouteClick.End.NONE;
+	private RouteSteps.Stage stage = RouteSteps.Stage.WALK;
+	/* Where the player was a tick ago. */
+	private WorldPoint last;
+	/* What the website named to click, on the way and at the end. */
+	private List<RouteClick> toClick = Collections.emptyList();
+	private String arrived;
+	private int thereFor;
+	private WorldMapPoint pin;
+	/* Whether this plugin points the way itself, as no planner is on. */
+	private boolean arrow;
+	/* Whether Shortest Path was asked not to draw. */
+	private boolean quiet;
+
+	@Inject
+	SentRoute(Client client, EventBus eventBus, WorldMapPointManager mapPoints, PluginManager pluginManager, ConfigManager configManager,
+		ItemManager itemManager, RouteOverlay overlay, RouteClickOverlay clicks, NibTrackerConfig config)
+	{
+		this.client = client;
+		this.eventBus = eventBus;
+		this.mapPoints = mapPoints;
+		this.pluginManager = pluginManager;
+		this.configManager = configManager;
+		this.itemManager = itemManager;
+		this.overlay = overlay;
+		this.clicks = clicks;
+		this.config = config;
+	}
+
+	/** Shows the way to a place, in place of the last one. True when a map plugin is on to plan the route. */
+	boolean show(String name, WorldPoint place, List<RouteSteps.Way> ways, RouteClick.End end)
+	{
+		unmark();
+		to = place;
+		thereFor = 0;
+		this.end = end;
+		stage = RouteSteps.Stage.WALK;
+		last = null;
+		toClick = Stream.concat(ways.stream().flatMap(w -> w.clicks.stream()), end.clicks.stream()).distinct().collect(Collectors.toList());
+		pin = WorldMapPoint.builder()
+			.worldPoint(place)
+			.image(pinImage())
+			.name(name)
+			.tooltip(name)
+			.snapToEdge(true)
+			.jumpOnClick(true)
+			.build();
+		mapPoints.add(pin);
+		boolean shortest = on(SHORTEST_PATH), reimagined = on(REIMAGINED);
+		arrow = !shortest && !reimagined;
+		point();
+		if (quiet)
+		{
+			eventBus.post(new PluginMessage(PLANNER, "clear"));
+		}
+		quiet = shortest && reimagined && reimaginedPlans();
+		Map<String, Object> ask = new HashMap<>();
+		ask.put("target", place);
+		if (quiet)
+		{
+			ask.put("config", DRAWN.stream().collect(Collectors.toMap(k -> k, k -> false)));
+		}
+		eventBus.post(new PluginMessage(PLANNER, "path", ask));
+		steps = new RouteSteps(name, place, ways, end.clicks, arrow ? "Follow the yellow arrow, or the pin on your world map." : "Follow the route your map plugin draws.");
+		box();
+		return !arrow;
+	}
+
+	/** True on the tick the player arrives: the marks come down, and the box says so for a while. */
+	boolean tick()
+	{
+		if (to == null)
+		{
+			if (thereFor > 0 && --thereFor == 0)
+			{
+				box(null, null, null);
+			}
+			return false;
+		}
+		WorldPoint me = here(), was = last;
+		last = me;
+		boolean atWayIn = me != null && me.distanceTo(to) <= ARRIVED;
+		if (atWayIn)
+		{
+			stage = RouteSteps.Stage.WAY_IN;
+			hush();
+		}
+		else if (me != null && stage == RouteSteps.Stage.WAY_IN && was != null && !end.clicks.isEmpty() && me.distanceTo(was) > STEP && was.distanceTo(to) <= BY)
+		{
+			stage = RouteSteps.Stage.INSIDE;
+			marksDown();
+		}
+		if (me != null && arrived(me, atWayIn))
+		{
+			boolean boss = end != RouteClick.End.NONE;
+			String next = boss ? null : steps.last(), at = (boss ? "You're at " : "You're there: ") + steps.name;
+			arrived = at + "." + (next == null ? "" : " " + next);
+			unmark();
+			if (config.routeSteps())
+			{
+				there(at, next);
+				thereFor = THERE_FOR;
+			}
+			return true;
+		}
+		if (stage != RouteSteps.Stage.INSIDE)
+		{
+			point();
+		}
+		box();
+		return false;
+	}
+
+	/**
+	 * A place without a way in is reached at its tile. A boss is reached when it's in view, past the way in if it has one; where
+	 * it only comes out later, going in is enough.
+	 */
+	private boolean arrived(WorldPoint me, boolean atWayIn)
+	{
+		if (end.clicks.isEmpty())
+		{
+			return end.bosses.isEmpty() ? atWayIn : seen(end.bosses) != null;
+		}
+		if (end.bosses.isEmpty())
+		{
+			return stage == RouteSteps.Stage.INSIDE;
+		}
+		boolean past = stage != RouteSteps.Stage.WALK || me.distanceTo2D(to) > ELSEWHERE;
+		WorldPoint boss = past && !atWayIn ? seen(end.bosses) : null;
+		/* Seen over the last thing to climb or open isn't there yet: the player has to be nearer than that is. */
+		return boss != null && me.distanceTo2D(boss) < end.clicks.get(end.clicks.size() - 1).at.distanceTo2D(boss);
+	}
+
+	/** What to say in the chat, once tick() has said the player arrived. */
+	String arrived()
+	{
+		return arrived;
+	}
+
+	void clear()
+	{
+		thereFor = 0;
+		box(null, null, null);
+		if (to != null)
+		{
+			unmark();
+			quiet = false;
+			eventBus.post(new PluginMessage(PLANNER, "clear"));
+		}
+	}
+
+	/* A planner clears its own path on arrival, but not what it was asked not to draw. */
+	private void hush()
+	{
+		if (quiet)
+		{
+			quiet = false;
+			eventBus.post(new PluginMessage(PLANNER, "clear"));
+		}
+	}
+
+	/* The steps on the game screen, unless the player turned them off. */
+	private void box()
+	{
+		outline(config.routeOutline() ? toClick : Collections.emptyList());
+		if (!config.routeSteps())
+		{
+			box(null, null, null);
+			return;
+		}
+		WorldPoint me = here();
+		box(steps.name, stage == RouteSteps.Stage.WALK ? steps.left(me) : "Nearly there", steps.lines(me, carried(), stage));
+	}
+
+	void box(String name, String left, List<RouteSteps.Line> lines)
+	{
+		if (name == null)
+		{
+			overlay.hide();
+		}
+		else
+		{
+			overlay.show(name, left, lines);
+		}
+	}
+
+	void there(String text, String next)
+	{
+		overlay.there(text, next);
+	}
+
+	/** Outlines what to click, or nothing. */
+	void outline(List<RouteClick> what)
+	{
+		clicks.look(what);
+	}
+
+	/** Where one of these bosses is, or null when none is in view. */
+	WorldPoint seen(Collection<String> npcs)
+	{
+		return clicks.seen(npcs);
+	}
+
+	/* The arrow is shared with the game (one at a time), so it's only set when there is none. */
+	private void point()
+	{
+		if (arrow && !client.hasHintArrow())
+		{
+			client.setHintArrow(to);
+		}
+	}
+
+	private void unmark()
+	{
+		if (to == null)
+		{
+			return;
+		}
+		marksDown();
+		box(null, null, null);
+		outline(Collections.emptyList());
+		steps = null;
+		to = null;
+	}
+
+	/* The pin and the arrow, which are at the way in. */
+	private void marksDown()
+	{
+		if (pin != null)
+		{
+			mapPoints.remove(pin);
+			pin = null;
+		}
+		if (arrow && client.hasHintArrow() && to.equals(client.getHintArrowPoint()))
+		{
+			client.clearHintArrow();
+		}
+		arrow = false;
+	}
+
+	boolean on(String plugin)
+	{
+		return pluginManager.getPlugins().stream().anyMatch(p -> plugin.equals(p.getName()) && pluginManager.isPluginEnabled(p));
+	}
+
+	/** Whether Reimagined World Map plans routes itself (its default) and follows the ones other plugins ask for (also on by default). */
+	private boolean reimaginedPlans()
+	{
+		return !"SHORTEST_PATH".equals(setting("routePlanner")) && !"false".equals(setting("routeFollowPlugins"));
+	}
+
+	String setting(String key)
+	{
+		return configManager.getConfiguration(REIMAGINED_GROUP, key);
+	}
+
+	/** Where the player is, on the main map even inside an instance; null before they're in the world. */
+	WorldPoint here()
+	{
+		Player me = client.getLocalPlayer();
+		return me == null ? null : WorldPoint.fromLocalInstance(client, me.getLocalLocation());
+	}
+
+	/** The names of what the player holds and wears. */
+	Collection<String> carried()
+	{
+		return Stream.of(InventoryID.INV, InventoryID.WORN)
+			.map(client::getItemContainer)
+			.filter(Objects::nonNull)
+			.flatMap(c -> Arrays.stream(c.getItems()))
+			.filter(i -> i.getId() > 0)
+			.map(i -> itemManager.getItemComposition(i.getId()).getName())
+			.collect(Collectors.toSet());
+	}
+
+	private static BufferedImage pinImage()
+	{
+		return ImageUtil.resizeImage(ImageUtil.loadImageResource(SentRoute.class, "goals_icon.png"), 20, 20, true);
+	}
+}
