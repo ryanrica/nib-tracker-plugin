@@ -94,6 +94,12 @@ public class SentRouteTest
 		}
 
 		@Override
+		void box(String name, String stop, String count, List<RouteSteps.Line> lines, String after)
+		{
+			box = name + " | " + stop + " " + count + " | " + lines.stream().map(l -> l.text + (l.done ? " (done)" : l.now ? " (now)" : "")).collect(Collectors.joining(" | ")) + " | " + after;
+		}
+
+		@Override
 		void there(String text, String next)
 		{
 			box = text + " " + next;
@@ -135,6 +141,78 @@ public class SentRouteTest
 			return me;
 		}
 	};
+
+	private static SentRun.Stop stop(String name, WorldPoint at)
+	{
+		return stop(name, at, null);
+	}
+
+	private static SentRun.Stop stop(String name, WorldPoint at, String part)
+	{
+		RouteSteps.Way way = new RouteSteps.Way(name + " tablet", new WorldPoint(at.getX() + 60, at.getY(), 0), Collections.singletonList("Run to the patch"));
+		return new SentRun.Stop(name, at, way, Collections.singletonList("Herb: pick, then plant ranarr"), Collections.singletonList(new String[]{name, "herb"}), part);
+	}
+
+	@Test
+	public void showsAFarmRunAStopAtATime()
+	{
+		WorldPoint catherby = new WorldPoint(2813, 3463, 0), ardougne = new WorldPoint(2670, 3374, 0);
+		on.clear();
+		List<Routines.Patch> farm = new ArrayList<>();
+		route.patches(() -> farm);
+		assertFalse(route.show(new SentRun("a", "Herb run", Arrays.asList(stop("Catherby", catherby), stop("Ardougne", ardougne)))));
+		assertEquals("Herb run | Catherby 0 of 2 done | Teleport: Catherby tablet (now) | Run to the patch | Herb: pick, then plant ranarr | Next: Ardougne", box);
+		assertEquals(catherby, arrow);
+		me = catherby;
+		assertFalse(route.tick());
+		assertEquals("Herb run | Catherby 0 of 2 done | Herb: pick, then plant ranarr (now) | Next: Ardougne", box);
+		assertNull(arrow);
+		assertEquals(0, pins.size());
+		Routines.Patch p = new Routines.Patch("Catherby", "", "", "", 0, Long.MAX_VALUE, false);
+		p.kind = "herb";
+		farm.add(p);
+		for (int i = 0; i < 4; i++)
+		{
+			route.tick();
+		}
+		assertTrue(box, box.startsWith("Herb run | Ardougne 1 of 2 done | Teleport: Ardougne tablet (now)") && box.endsWith("Last stop"));
+		assertEquals(ardougne, arrow);
+		assertEquals("Ardougne", pins.get(0).getTooltip());
+		assertTrue(route.nextStop());
+		assertEquals("Herb run done. null", box);
+		assertEquals("Herb run done.", route.arrived());
+		assertNull(arrow);
+		assertEquals(0, pins.size());
+		assertFalse(route.nextStop());
+	}
+
+	@Test
+	public void aRunThatEndsEarlyTakesItsPathOffTheMap()
+	{
+		route.show(new SentRun("a", "Herb run", Collections.singletonList(stop("Catherby", new WorldPoint(2813, 3463, 0)))));
+		assertTrue(route.nextStop()); // the player never got there, so the planner wouldn't clear it
+		assertEquals(Arrays.asList("path", "clear"), names());
+	}
+
+	@Test
+	public void namesThePartOfTheRunItIsOn()
+	{
+		route.show(new SentRun("a", "Herbs, then trees", Arrays.asList(stop("Catherby", new WorldPoint(2813, 3463, 0), "Herb run"),
+			stop("Lumbridge", new WorldPoint(3193, 3231, 0), "Tree run"), stop("Taverley", new WorldPoint(2936, 3438, 0), "Tree run"))));
+		assertTrue(box, box.startsWith("Herb run | Catherby 0 of 1 done") && box.endsWith("Next: Tree run, Lumbridge"));
+		route.nextStop();
+		assertTrue(box, box.startsWith("Tree run | Lumbridge 0 of 2 done") && box.endsWith("Next: Taverley"));
+	}
+
+	@Test
+	public void aPlaceTakesTheRunsPlace()
+	{
+		route.show(new SentRun("a", "Herb run", Collections.singletonList(stop("Catherby", new WorldPoint(2813, 3463, 0)))));
+		route.show("Vorkath", VORKATH, Collections.emptyList(), RouteClick.End.NONE);
+		assertEquals(1, pins.size());
+		assertFalse(route.nextStop());
+		assertTrue(box, box.startsWith("Vorkath "));
+	}
 
 	@Test
 	public void asksTheMapPluginsToPlanTheRoute()

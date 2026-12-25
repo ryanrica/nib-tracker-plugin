@@ -24,8 +24,8 @@ import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.util.Text;
 
 /**
- * What the player pressed "Send to RuneLite" on in Nib Tracker: a place to travel to, a gear setup for the bank or a
- * whole bank laid out in tabs. Off unless the player turns it on. The website says that something is waiting in the replies the plugin gets anyway; only then,
+ * What the player pressed "Send to RuneLite" on in Nib Tracker: a place to travel to, a farm run, a gear setup for
+ * the bank or a whole bank laid out in tabs. Off unless the player turns it on. The website says that something is waiting in the replies the plugin gets anyway; only then,
  * or when the player comes back to RuneLite, logs in or presses Check now, does it ask, never on a timer. It sends nothing but
  * the plugin key and the ids it already has. Client thread, apart from where noted.
  */
@@ -39,7 +39,7 @@ class SiteSends
 	private static final long QUIET_MS = 75_000;
 	/* Client ticks (20 ms) without a mouse move or key that count as having been away: five seconds. */
 	private static final int AWAY = 250;
-	private static final String ROUTE = "route", SETUP = "setup", BANK = "bank";
+	private static final String ROUTE = "route", SETUP = "setup", BANK = "bank", RUN = "run";
 	private static final int MAX_NAME = 80;
 	private static final int MAX_TAB = 40;
 	private static final int MAX_STEP = 160;
@@ -53,8 +53,9 @@ class SiteSends
 	/* And a tab of a whole bank, of so many tabs. */
 	private static final int MAX_BANK_CELLS = 1_200;
 	private static final int MAX_BANK_TABS = 8;
+	private static final int MAX_STOPS = 40, MAX_JOBS = 14, MAX_JOB = 120, MAX_PATCHES = 14;
 
-	/** One thing sent, checked: a route has a place, a setup has its cells (bank cell to item id), a bank has its tabs. */
+	/** One thing sent, checked: a route has a place, a setup has its cells (bank cell to item id), a bank has its tabs, a run its stops. */
 	static final class Send
 	{
 		final String id;
@@ -70,6 +71,7 @@ class SiteSends
 		String tab;
 		int icon;
 		List<SentSetup.Tab> tabs = Collections.emptyList();
+		SentRun run;
 
 		private Send(String kind, String id, String name, WorldPoint place, Map<Integer, Integer> cells)
 		{
@@ -125,6 +127,8 @@ class SiteSends
 	/* The last id of each kind, so the server doesn't send it again. */
 	private final Map<String, String> have = new LinkedHashMap<>();
 	private String routeName;
+	/* The farm run being shown, in place of a route. */
+	private SentRun run;
 	private String setupName;
 	private String bankName;
 	private String note = "";
@@ -247,10 +251,53 @@ class SiteSends
 		}
 		if (route.tick())
 		{
-			say.accept("Nib Tracker: " + route.arrived());
-			routeName = null;
-			show();
+			routeOver();
 		}
+		keepRun();
+	}
+
+	private void routeOver()
+	{
+		say.accept("Nib Tracker: " + route.arrived());
+		routeName = null;
+		show();
+	}
+
+	/* A run's stops as they get done. */
+	private void keepRun()
+	{
+		if (run != null && !run.saved().equals(config.sentRun()))
+		{
+			config.sentRun(run.saved());
+		}
+		String partDone = run == null ? null : run.partDone();
+		if (partDone != null)
+		{
+			say.accept("Nib Tracker: " + partDone);
+		}
+		if (run != null && run.over())
+		{
+			run = null;
+		}
+	}
+
+	private void endRun()
+	{
+		if (run != null)
+		{
+			run.end();
+			keepRun();
+		}
+	}
+
+	/** Next stop on the box. */
+	void nextStop()
+	{
+		if (route.nextStop())
+		{
+			routeOver();
+		}
+		keepRun();
 	}
 
 	/** The panel's Check now. */
@@ -267,6 +314,7 @@ class SiteSends
 
 	void clearRoute()
 	{
+		endRun();
 		route.clear();
 		routeName = null;
 		show();
@@ -351,10 +399,24 @@ class SiteSends
 		switch (s.kind)
 		{
 			case ROUTE:
+				endRun();
 				routeName = s.name;
 				say.accept(route.show(s.name, s.place, s.ways, s.end)
 					? "Nib Tracker: showing the way to " + s.name + "."
 					: "Nib Tracker: " + s.name + " is marked on your world map. For a route to walk, add Shortest Path or Reimagined World Map from the Plugin Hub.");
+				break;
+			case RUN:
+				endRun();
+				s.run.resume(config.sentRun());
+				if (s.run.over())
+				{
+					break;
+				}
+				run = s.run;
+				routeName = s.name;
+				boolean planned = route.show(run);
+				say.accept("Nib Tracker: " + s.name + ", " + run.count() + ". Next: " + run.stop().name + "."
+					+ (planned ? "" : " For a path to walk, add Shortest Path or Reimagined World Map from the Plugin Hub."));
 				break;
 			case SETUP:
 				setupName = s.name;
@@ -382,6 +444,7 @@ class SiteSends
 		cancelLater();
 		have.clear();
 		route.clear();
+		run = null;
 		setup.clear();
 		routeName = null;
 		setupName = null;
@@ -495,6 +558,17 @@ class SiteSends
 			s.tabs = tabs(d.getAsJsonArray("tabs"));
 			return s.tabs.isEmpty() ? null : s;
 		}
+		if (RUN.equals(kind))
+		{
+			List<SentRun.Stop> stops = stops(d.getAsJsonArray("stops"));
+			if (stops.isEmpty())
+			{
+				return null;
+			}
+			Send s = new Send(kind, id, name, null, null);
+			s.run = new SentRun(id, name, stops);
+			return s;
+		}
 		return null;
 	}
 
@@ -519,6 +593,42 @@ class SiteSends
 				return Collections.emptyList();
 			}
 			out.add(new SentSetup.Tab(name, Math.max(0, t.get("i").getAsInt()), cells));
+		}
+		return out;
+	}
+
+	/** A farm run's stops, or none when one of them doesn't hold together. */
+	private static List<SentRun.Stop> stops(JsonArray from)
+	{
+		List<SentRun.Stop> out = new ArrayList<>();
+		for (JsonElement e : from)
+		{
+			JsonObject s = e.getAsJsonObject();
+			String name = text(s.get("n"), MAX_NAME);
+			WorldPoint place = place(s);
+			List<RouteSteps.Way> way = Collections.emptyList();
+			if (s.has("way"))
+			{
+				JsonArray one = new JsonArray();
+				one.add(s.get("way"));
+				way = ways(one);
+			}
+			List<String> jobs = new ArrayList<>();
+			for (JsonElement j : s.getAsJsonArray("do"))
+			{
+				jobs.add(text(j, MAX_JOB));
+			}
+			List<String[]> patches = new ArrayList<>();
+			for (JsonElement p : s.getAsJsonArray("at"))
+			{
+				patches.add(new String[]{p.getAsJsonArray().get(0).getAsString(), p.getAsJsonArray().get(1).getAsString()});
+			}
+			String part = s.has("run") ? text(s.get("run"), MAX_TAB) : "";
+			if (name.isEmpty() || place == null || jobs.size() > MAX_JOBS || patches.size() > MAX_PATCHES || from.size() > MAX_STOPS)
+			{
+				return Collections.emptyList();
+			}
+			out.add(new SentRun.Stop(name, place, way.isEmpty() ? null : way.get(0), jobs, patches, part.isEmpty() ? null : part));
 		}
 		return out;
 	}

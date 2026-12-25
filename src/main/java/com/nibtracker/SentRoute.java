@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.inject.Inject;
@@ -31,7 +32,8 @@ import net.runelite.client.util.ImageUtil;
  * it. A pin marks it on the world map either way. With both on, each would draw a route of its own, so in game only the
  * one that Reimagined World Map is set to plan with is drawn; its own map still adds Shortest Path's, dashed, whatever
  * is asked here. The website's steps for the way show in a box on the game screen, with an outline round what to click, until
- * the player is past the way in and the boss is in view. Client thread only.
+ * the player is past the way in and the boss is in view. A farm run (SentRun) is shown the same way, a stop at a time: at a
+ * stop the marks come down and the box stays with what to do there. Client thread only.
  */
 @Singleton
 class SentRoute
@@ -65,6 +67,8 @@ class SentRoute
 
 	private WorldPoint to;
 	private RouteSteps steps;
+	private SentRun run;
+	private Supplier<List<Routines.Patch>> farm = Collections::emptyList;
 	private RouteClick.End end = RouteClick.End.NONE;
 	private RouteSteps.Stage stage = RouteSteps.Stage.WALK;
 	/* Where the player was a tick ago. */
@@ -94,8 +98,33 @@ class SentRoute
 		this.config = config;
 	}
 
-	/** Shows the way to a place, in place of the last one. True when a map plugin is on to plan the route. */
+	/** Where a run looks up the patches: as RuneLite's Time Tracking last saved them. */
+	void patches(Supplier<List<Routines.Patch>> farm)
+	{
+		this.farm = farm;
+	}
+
+	/** Shows the way to a place, in place of the last one or a run. True when a map plugin is on to plan the route. */
 	boolean show(String name, WorldPoint place, List<RouteSteps.Way> ways, RouteClick.End end)
+	{
+		run = null;
+		return go(name, place, ways, end);
+	}
+
+	/** Shows a farm run from the stop it's on, in place of the last place or run. True as for {@link #show}. */
+	boolean show(SentRun run)
+	{
+		this.run = run;
+		return goStop();
+	}
+
+	private boolean goStop()
+	{
+		SentRun.Stop s = run.stop();
+		return go(s.name, s.place, s.way == null ? Collections.emptyList() : Collections.singletonList(s.way), RouteClick.End.NONE);
+	}
+
+	private boolean go(String name, WorldPoint place, List<RouteSteps.Way> ways, RouteClick.End end)
 	{
 		unmark();
 		to = place;
@@ -129,6 +158,7 @@ class SentRoute
 		}
 		eventBus.post(new PluginMessage(PLANNER, "path", ask));
 		steps = new RouteSteps(name, place, ways, end.clicks, arrow ? "Follow the yellow arrow, or the pin on your world map." : "Follow the route your map plugin draws.");
+		steps.picked = run != null;
 		box();
 		return !arrow;
 	}
@@ -146,6 +176,10 @@ class SentRoute
 		}
 		WorldPoint me = here(), was = last;
 		last = me;
+		if (run != null)
+		{
+			return tickRun(me, was);
+		}
 		boolean atWayIn = me != null && me.distanceTo(to) <= ARRIVED;
 		if (atWayIn)
 		{
@@ -171,6 +205,64 @@ class SentRoute
 			return true;
 		}
 		if (stage != RouteSteps.Stage.INSIDE)
+		{
+			point();
+		}
+		box();
+		return false;
+	}
+
+	private boolean tickRun(WorldPoint me, WorldPoint was)
+	{
+		int at = run.at();
+		run.tick(me, was, farm.get(), now());
+		return afterRun(at);
+	}
+
+	/** Goes on to the run's next stop, whatever is left at this one. True when that was the last. */
+	boolean nextStop()
+	{
+		if (run == null)
+		{
+			return false;
+		}
+		int at = run.at();
+		run.skip();
+		return afterRun(at);
+	}
+
+	private boolean afterRun(int was)
+	{
+		if (run.over())
+		{
+			arrived = run.name + " done.";
+			run = null;
+			clearPath(); // a run can end before the player gets to its last stop
+			unmark();
+			if (config.routeSteps())
+			{
+				there(arrived, null);
+				thereFor = THERE_FOR;
+			}
+			return true;
+		}
+		if (run.at() != was)
+		{
+			boolean there = run.there();
+			goStop();
+			last = here();
+			if (!there)
+			{
+				return false;
+			}
+		}
+		if (run.there())
+		{
+			hush();
+			marksDown();
+			toClick = Collections.emptyList();
+		}
+		else
 		{
 			point();
 		}
@@ -206,13 +298,13 @@ class SentRoute
 
 	void clear()
 	{
+		run = null;
 		thereFor = 0;
 		box(null, null, null);
 		if (to != null)
 		{
 			unmark();
-			quiet = false;
-			eventBus.post(new PluginMessage(PLANNER, "clear"));
+			clearPath();
 		}
 	}
 
@@ -221,9 +313,14 @@ class SentRoute
 	{
 		if (quiet)
 		{
-			quiet = false;
-			eventBus.post(new PluginMessage(PLANNER, "clear"));
+			clearPath();
 		}
+	}
+
+	private void clearPath()
+	{
+		quiet = false;
+		eventBus.post(new PluginMessage(PLANNER, "clear"));
 	}
 
 	/* The steps on the game screen, unless the player turned them off. */
@@ -236,6 +333,11 @@ class SentRoute
 			return;
 		}
 		WorldPoint me = here();
+		if (run != null)
+		{
+			box(run.title(), steps.name, run.partCount(), run.lines(steps.lines(me, carried(), stage)), run.after());
+			return;
+		}
 		box(steps.name, stage == RouteSteps.Stage.WALK ? steps.left(me) : "Nearly there", steps.lines(me, carried(), stage));
 	}
 
@@ -249,6 +351,11 @@ class SentRoute
 		{
 			overlay.show(name, left, lines);
 		}
+	}
+
+	void box(String name, String stop, String count, List<RouteSteps.Line> lines, String after)
+	{
+		overlay.run(name, stop, count, lines, after);
 	}
 
 	void there(String text, String next)
@@ -303,6 +410,11 @@ class SentRoute
 			client.clearHintArrow();
 		}
 		arrow = false;
+	}
+
+	long now()
+	{
+		return System.currentTimeMillis();
 	}
 
 	boolean on(String plugin)

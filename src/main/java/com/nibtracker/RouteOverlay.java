@@ -13,8 +13,8 @@ import net.runelite.client.ui.overlay.components.LineComponent;
 import net.runelite.client.ui.overlay.components.TitleComponent;
 
 /**
- * The box on the game screen while a place from the website is being shown: where to, how far, and the steps. Shift and
- * right-click clears it; Alt-drag moves it. SentRoute works it out once a tick; this only draws it.
+ * The box on the game screen while a place from the website is being shown: where to, how far, and the steps; or a farm run,
+ * a stop at a time. Shift and right-click clears it or goes on to the next stop; Alt-drag moves it. SentRoute works it out once a tick; this only draws it.
  */
 @Singleton
 class RouteOverlay extends OverlayPanel
@@ -28,6 +28,9 @@ class RouteOverlay extends OverlayPanel
 	private static final Color DONE = new Color(0x74, 0x70, 0x68);
 
 	private volatile Runnable built;
+	private Runnable next = () -> { };
+	/* Whether the menu offers the next stop. */
+	private boolean stops;
 
 	@Inject
 	RouteOverlay(NibTrackerPlugin plugin)
@@ -44,21 +47,59 @@ class RouteOverlay extends OverlayPanel
 		addMenuEntry(MenuAction.RUNELITE_OVERLAY, "Clear", "Nib Tracker route", e -> clear.run());
 	}
 
+	/** What Next stop on the box does, while it shows a farm run. */
+	void onNext(Runnable next)
+	{
+		this.next = next;
+	}
+
+	private void offerNext(boolean on)
+	{
+		if (on != stops)
+		{
+			stops = on;
+			if (on)
+			{
+				addMenuEntry(MenuAction.RUNELITE_OVERLAY, "Next stop", "Nib Tracker route", e -> next.run());
+			}
+			else
+			{
+				removeMenuEntry(MenuAction.RUNELITE_OVERLAY, "Next stop", "Nib Tracker route");
+			}
+		}
+	}
+
+	/** A farm run: the stop they're on, how many are done, what to do and what comes after. */
+	void run(String name, String stop, String count, List<RouteSteps.Line> lines, String after)
+	{
+		offerNext(true);
+		built = () -> {
+			panelComponent.getChildren().add(TitleComponent.builder().text(name).color(HEADING).build());
+			panelComponent.getChildren().add(LineComponent.builder().left(stop).leftColor(STEP).right(count).rightColor(STEP).build());
+			lines.forEach(this::add);
+			panelComponent.getChildren().add(LineComponent.builder().left(after).leftColor(LABEL).build());
+		};
+	}
+
+	private void add(RouteSteps.Line l)
+	{
+		panelComponent.getChildren().add(LineComponent.builder().left(l.text).leftColor(l.done ? DONE : l.now ? NOW : STEP).build());
+	}
+
 	void show(String name, String left, List<RouteSteps.Line> lines)
 	{
+		offerNext(false);
 		built = () -> {
 			panelComponent.getChildren().add(TitleComponent.builder().text("The way to " + name).color(HEADING).build());
 			panelComponent.getChildren().add(LineComponent.builder().left("Distance").leftColor(LABEL).right(left).rightColor(STEP).build());
-			for (RouteSteps.Line l : lines)
-			{
-				panelComponent.getChildren().add(LineComponent.builder().left(l.text).leftColor(l.done ? DONE : l.now ? NOW : STEP).build());
-			}
+			lines.forEach(this::add);
 		};
 	}
 
 	/** In place of the steps once the player is there: green, so it doesn't pass unseen. */
 	void there(String text, String next)
 	{
+		offerNext(false);
 		built = () -> {
 			panelComponent.getChildren().add(TitleComponent.builder().text(text).color(THERE).build());
 			if (next != null)
@@ -70,6 +111,7 @@ class RouteOverlay extends OverlayPanel
 
 	void hide()
 	{
+		offerNext(false);
 		built = null;
 	}
 

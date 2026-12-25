@@ -39,7 +39,7 @@ public interface NibTrackerConfig extends Config
 	@ConfigItem(
 		keyName = "siteSends",
 		name = "Routes and bank tags from the website",
-		description = "Show the places and gear setups you press Send to RuneLite on in Nib Tracker. Asks Nib Tracker for them when you click back into RuneLite. Needs Sync to Nib Tracker on.",
+		description = "Show the places, farm runs and gear setups you press Send to RuneLite on in Nib Tracker. Asks Nib Tracker for them when you click back into RuneLite. Needs Sync to Nib Tracker on.",
 		warning = WARNING,
 		position = 2
 	)
@@ -143,6 +143,20 @@ public interface NibTrackerConfig extends Config
 
 	@ConfigItem(keyName = SENT_BANK, name = "", description = "", hidden = true)
 	default void sentBank(String id)
+	{
+	}
+
+	/* The last farm run and which of its stops are done, so a restart carries on. */
+	String SENT_RUN = "sentRun";
+
+	@ConfigItem(keyName = SENT_RUN, name = "", description = "", hidden = true)
+	default String sentRun()
+	{
+		return "";
+	}
+
+	@ConfigItem(keyName = SENT_RUN, name = "", description = "", hidden = true)
+	default void sentRun(String progress)
 	{
 	}
 

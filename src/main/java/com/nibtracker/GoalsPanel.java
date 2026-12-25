@@ -518,10 +518,10 @@ class GoalsPanel extends PluginPanel
 		{
 			boolean none = shown.route == null && shown.setup == null && shown.bank == null;
 			sends.add(sendRow(null, !shown.note.isEmpty() ? shown.note : none ? "Nothing sent yet" : "Sent from the website",
-				"Check now", "Look for a place or gear setup you just sent", () -> onCheckSends.run()));
+				"Check now", "Look for a place, farm run or gear setup you just sent", () -> onCheckSends.run()));
 			if (shown.route != null)
 			{
-				sends.add(sendRow("Route", shown.route, "Clear", "Take the route off your map", () -> onClearRoute.run()));
+				sends.add(sendRow("Route", shown.route, "Clear", "Take the route off your map and game screen", () -> onClearRoute.run()));
 			}
 			if (shown.setup != null)
 			{
