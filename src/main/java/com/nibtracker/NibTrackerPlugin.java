@@ -228,7 +228,7 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 			() -> clientThread.invoke(sends::openBank));
 		clientThread.invoke(() -> sends.start(this::active, this::chatInColour, shown -> SwingUtilities.invokeLater(() -> panel.showSends(shown))));
 		goalsButton = NavigationButton.builder()
-			.tooltip("Nib Tracker goals")
+			.tooltip("Nib Tracker")
 			.icon(goalsIcon())
 			.priority(8)
 			.panel(panel)
@@ -280,7 +280,7 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 		return new Object[]{progress, slayer, trips, containers, grandExchange, collectionLog, goals, sends, sentSetup};
 	}
 
-	/** The Goals panel's toolbar icon: the Nib Tracker logo (64 px in the jar, shown at 18 px). */
+	/** The panel's toolbar icon: the Nib Tracker logo (64 px in the jar, shown at 18 px). */
 	private static BufferedImage goalsIcon()
 	{
 		return ImageUtil.resizeImage(ImageUtil.loadImageResource(NibTrackerPlugin.class, "goals_icon.png"), 18, 18, true);
@@ -370,7 +370,7 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 			clientThread.invoke(containers::resend);
 		}
 		clientThread.invoke(sends::settingsChanged);
-		// Any of the plugin's settings can change what the Goals panel or the game screen shows.
+		// Any of the plugin's settings can change what the panel or the game screen shows.
 		goals.refresh();
 	}
 

@@ -1,0 +1,421 @@
+package com.nibtracker;
+
+import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.GridLayout;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import javax.swing.Icon;
+import javax.swing.ImageIcon;
+import javax.swing.JComponent;
+import javax.swing.JPanel;
+import javax.swing.border.EmptyBorder;
+import net.runelite.api.gameval.ItemID;
+import net.runelite.client.ui.DynamicGridLayout;
+import net.runelite.client.util.LinkBrowser;
+
+/**
+ * The panel's first page: four numbers that open their pages, one bright card for what to do next (a route or a farm run you're
+ * on, else patches that are ready, else daily tasks), your patches run by run, and the goals you last got further with.
+ * Swing thread only.
+ */
+final class HomePage
+{
+	private static final int RUNS = 5, GOALS = 3;
+	private static final int PICTURE = 38;
+	private static final String FARM_PAGE = NibTrackerApi.SITE + "/#farm";
+
+	private final GoalsPanel panel;
+	/* What the player has open below the first few runs, and the order things were last shown in (see settle). */
+	private boolean allRuns;
+	private List<String> runOrder = Collections.emptyList();
+	private List<String> goalOrder = Collections.emptyList();
+
+	HomePage(GoalsPanel panel)
+	{
+		this.panel = panel;
+	}
+
+	List<JComponent> parts(GoalLayout.Layout layout, GoalsPanel.Extras x, SiteSends.Shown sent)
+	{
+		List<JComponent> out = new ArrayList<>();
+		out.add(across(patches(x), dailies(x)));
+		out.add(across(goals(layout), bingo(x)));
+		out.add(gap(2));
+
+		boolean route = sent != null && sent.route != null;
+		List<PatchGroups.Group> runs = settle(x.farmOn ? x.farmGroups : Collections.emptyList(), g -> g.key, runOrder);
+		runOrder = keys(runs, g -> g.key);
+		PatchGroups.Group top = !route && !runs.isEmpty() && runs.get(0).ready > 0 ? runs.get(0) : null;
+		long due = due(x);
+		if (route)
+		{
+			out.add(routeCard(sent));
+		}
+		else if (top == null && due > 0)
+		{
+			out.add(dayCard(due));
+		}
+		if (sent != null)
+		{
+			sent(out, sent, route);
+		}
+		if (!runs.isEmpty())
+		{
+			out.add(GoalsPanel.head("Farm runs", "Plan a run", () -> LinkBrowser.browse(FARM_PAGE)));
+			if (top != null)
+			{
+				out.add(runCard(top));
+			}
+			runs(out, runs, top);
+		}
+		workingOn(out, layout, x);
+		return out;
+	}
+
+	private void runs(List<JComponent> out, List<PatchGroups.Group> runs, PatchGroups.Group top)
+	{
+		List<PatchGroups.Group> rest = new ArrayList<>(runs);
+		rest.remove(top);
+		// One more is shown rather than hidden behind a button that takes the same room.
+		int shown = allRuns || rest.size() <= RUNS + 1 ? rest.size() : RUNS;
+		rest.subList(0, shown).forEach(g -> out.add(runRow(g)));
+		if (rest.size() > RUNS + 1)
+		{
+			out.add(Press.button(allRuns ? "Show fewer" : rest.size() - shown + " more runs", null, 26, () -> {
+				allRuns = !allRuns;
+				panel.redraw();
+			}));
+		}
+	}
+
+	private void workingOn(List<JComponent> out, GoalLayout.Layout layout, GoalsPanel.Extras x)
+	{
+		List<GoalLayout.Group> goals = settle(panel.workingOn(layout, x), g -> g.main.id, goalOrder);
+		goalOrder = keys(goals, g -> g.main.id);
+		out.add(GoalsPanel.head("Working on, latest first", "All goals", () -> panel.open(GoalsPanel.GOALS)));
+		if (goals.isEmpty())
+		{
+			out.add(GoalsPanel.note("No open goals. Add some on the website."));
+		}
+		goals.stream().limit(GOALS).forEach(g -> out.add(panel.homeGoal(g)));
+	}
+
+	/**
+	 * While the mouse is over the panel, things stay in the order they were in, so nothing slides away from under it; what's
+	 * new goes last. They take their new order once it has left.
+	 */
+	private <T> List<T> settle(List<T> now, Function<T, String> key, List<String> before)
+	{
+		List<T> out = new ArrayList<>(now);
+		if (panel.underMouse())
+		{
+			out.sort(Comparator.comparingInt(t -> before.contains(key.apply(t)) ? before.indexOf(key.apply(t)) : before.size()));
+		}
+		return out;
+	}
+
+	private static <T> List<String> keys(List<T> of, Function<T, String> key)
+	{
+		List<String> out = new ArrayList<>();
+		of.forEach(t -> out.add(key.apply(t)));
+		return out;
+	}
+
+	private static long due(GoalsPanel.Extras x)
+	{
+		return x.dailiesOn ? x.dailies.stream().filter(d -> d.due).count() : 0;
+	}
+
+	/* ---- the four numbers */
+
+	private JComponent patches(GoalsPanel.Extras x)
+	{
+		int ready = 0, total = 0;
+		for (PatchGroups.Group g : x.farmGroups)
+		{
+			ready += g.ready;
+			total += g.total;
+		}
+		boolean none = !x.farmOn || total == 0;
+		return tile(!x.farmOn ? "Off" : total == 0 ? "None" : String.valueOf(ready), none ? "farm timers" : ready == 1 ? "patch ready" : "patches ready",
+			none ? Look.MUTED : ready > 0 ? Look.GOOD : Look.FG, none ? -1 : (double) ready / total, set -> set.accept(panel.farmingIcon(23)), GoalsPanel.FARMING);
+	}
+
+	private JComponent dailies(GoalsPanel.Extras x)
+	{
+		long due = due(x);
+		int total = x.dailies.size();
+		boolean none = !x.dailiesOn || total == 0;
+		return tile(!x.dailiesOn ? "Off" : total == 0 ? "None" : String.valueOf(due), none ? "daily tasks" : due == 1 ? "daily task due" : "daily tasks due",
+			none ? Look.MUTED : due > 0 ? Look.FLAME : Look.FG, none ? -1 : (double) (total - due) / total,
+			set -> panel.itemIcon(ItemID.GIANT_STOPWATCH, 23, set), GoalsPanel.DAILIES);
+	}
+
+	private JComponent goals(GoalLayout.Layout layout)
+	{
+		int done = layout.completed.size(), open = 0;
+		double sum = done;
+		for (List<GoalLayout.Group> s : layout.sections.values())
+		{
+			open += s.size();
+			sum += s.stream().mapToDouble(g -> Math.max(0, g.progress())).sum();
+		}
+		int total = open + done;
+		return tile(total == 0 ? "None" : Math.round(sum / total * 100) + "%", total == 0 ? "goals" : done + " of " + total + " goals",
+			total == 0 ? Look.MUTED : Look.FG, total == 0 ? -1 : sum / total, set -> panel.itemIcon(ItemID.SKILLCAPE_MAX, 23, set), GoalsPanel.GOALS);
+	}
+
+	private JComponent bingo(GoalsPanel.Extras x)
+	{
+		int done = 0, total = 0;
+		if (!x.boards.isEmpty())
+		{
+			for (Routines.Tile t : x.boards.get(0).tiles)
+			{
+				total += t == null ? 0 : 1;
+				done += t != null && t.done ? 1 : 0;
+			}
+		}
+		return tile(total == 0 ? "None" : done + "/" + total, total == 0 ? "bingo board" : "bingo tiles", total == 0 ? Look.MUTED : Look.FG,
+			total == 0 ? -1 : (double) done / total, set -> set.accept(new ImageIcon(GoalsPanel.chequerboard(22))), GoalsPanel.BINGO);
+	}
+
+	private Press tile(String number, String label, Color colour, double progress, Consumer<Consumer<Icon>> icon, String opens)
+	{
+		Press p = new Press(66, Look.RADIUS, () -> panel.open(opens))
+		{
+			@Override
+			void draw(Graphics2D g, int w, int h)
+			{
+				Look.box(g, 0, 0, w, h, Look.RADIUS, hovered ? Look.TILE_HI : Look.TILE, hovered ? Look.LINE : null);
+				Look.text(g, Look.FIGURE, colour, number, 10, 28);
+				Look.text(g, Look.SMALL, Look.MUTED, Look.cut(Look.SMALL, label, w - 18), 10, 45);
+				if (picture != null)
+				{
+					picture.paintIcon(this, g, w - 21 - picture.getIconWidth() / 2, 20 - picture.getIconHeight() / 2);
+				}
+				if (progress >= 0)
+				{
+					Look.bar(g, 10, 54, w - 20, 3, progress, progress >= 1 ? Look.GOOD : null);
+				}
+			}
+		};
+		icon.accept(p::picture);
+		p.setToolTipText("Open " + opens);
+		return p;
+	}
+
+	/* ---- the bright card */
+
+	/** Where the player is on the way: the place, the step to do now, and how far along they are. */
+	private JComponent routeCard(SiteSends.Shown sent)
+	{
+		RouteProgress at = sent.progress;
+		boolean run = at != null && at.run != null;
+		String place = at == null ? sent.route : at.place, step = at == null ? "" : at.step;
+		String label = run ? at.run : "Route on";
+		String count = at == null || at.total == 0 ? "" : run ? at.done + " of " + at.total : "Step " + Math.min(at.total, at.done + 1) + " of " + at.total;
+		JPanel card = bright();
+		Press head = new Press(at == null || at.total == 0 ? 74 : 90, Look.RADIUS, null)
+		{
+			@Override
+			void draw(Graphics2D g, int w, int h)
+			{
+				if (picture != null)
+				{
+					picture.paintIcon(this, g, 10 + (PICTURE - picture.getIconWidth()) / 2, 12 + (PICTURE - picture.getIconHeight()) / 2);
+				}
+				double right = w - 10 - Look.width(Look.SMALL, count);
+				Look.text(g, Look.SMALL, Look.FLAME, Look.cut(Look.SMALL, label, right - 58 - 6), 58, 20);
+				Look.text(g, Look.SMALL, Look.FG_2, count, right, 20);
+				Look.text(g, Look.FIGURE, Look.FG, Look.cut(Look.FIGURE, place, w - 68), 58, 39);
+				int y = 55;
+				for (String line : Look.wrap(Look.SMALL, step, w - 68, 2))
+				{
+					Look.text(g, Look.SMALL, Look.FG_2, line, 58, y);
+					y += 14;
+				}
+				if (at != null && at.total > 0)
+				{
+					Look.pieces(g, 10, 79, w - 20, at.done, at.total);
+				}
+			}
+		};
+		head.setToolTipText(step.isEmpty() ? null : GoalsPanel.tip(place, step));
+		if (run)
+		{
+			head.picture(panel.farmingIcon(PICTURE));
+		}
+		else
+		{
+			panel.placeIcon(place, PICTURE, head::picture);
+		}
+		card.add(head);
+		Press clear = Press.button("Clear", () -> panel.clearRoute());
+		clear.setToolTipText("Take it off your map and game screen");
+		if (sent.setup == null)
+		{
+			card.add(padded(clear));
+			return card;
+		}
+		Press bank = Press.main("Show in bank", () -> panel.openSetup());
+		bank.setToolTipText(sent.setup + ": in your bank now, or the next time you open it");
+		card.add(padded(beside(bank, clear, 58)));
+		return card;
+	}
+
+	private JComponent runCard(PatchGroups.Group g)
+	{
+		JPanel card = bright();
+		card.add(summary(g.name, g.ready == 1 ? "1 patch ready" : g.ready + " patches ready", g.itemId, () -> panel.openRun(g.key, g.name)));
+		Press start = Press.main("Start on website", () -> LinkBrowser.browse(FARM_PAGE));
+		start.setToolTipText("Opens your farm run on the website: Send to RuneLite there starts it here");
+		card.add(padded(beside(start, Press.button("Patches", () -> panel.openRun(g.key, g.name)), 62)));
+		return card;
+	}
+
+	private JComponent dayCard(long due)
+	{
+		JPanel card = bright();
+		Runnable open = () -> panel.open(GoalsPanel.DAILIES);
+		card.add(summary("Daily tasks", due + " to claim", ItemID.GIANT_STOPWATCH, open));
+		card.add(padded(Press.main("See them", open)));
+		return card;
+	}
+
+	private JComponent summary(String title, String sub, int item, Runnable open)
+	{
+		GoalsPanel.Card c = new GoalsPanel.Card();
+		c.icon = panel.cropIcon(item);
+		c.iconSize = 28;
+		c.title = title;
+		c.sub = sub;
+		c.subColour = Look.FG_2;
+		c.chevron = Look.Mark.NEXT;
+		c.click = open;
+		c.bare = true;
+		return panel.card(c);
+	}
+
+	/* ---- rows */
+
+	private JComponent runRow(PatchGroups.Group g)
+	{
+		GoalsPanel.Card c = new GoalsPanel.Card();
+		c.icon = panel.cropIcon(g.itemId);
+		c.iconSize = 20;
+		c.title = g.name;
+		c.chevron = Look.Mark.NEXT;
+		c.click = () -> panel.openRun(g.key, g.name);
+		if (g.ready > 0)
+		{
+			c.sub = g.ready + " ready";
+			c.subColour = Look.GOOD;
+		}
+		else
+		{
+			c.value = g.wait;
+			c.valueColour = Look.MUTED;
+		}
+		if (g.attention > 0)
+		{
+			c.sub = (c.sub.isEmpty() ? "" : c.sub + ", ") + g.attention + (g.attention == 1 ? " needs care" : " need care");
+			c.subColour = g.ready > 0 ? Look.GOOD : Look.BAD;
+		}
+		return panel.card(c);
+	}
+
+	/** A gear setup or a whole bank from the website, when it isn't on the route's own card. */
+	private void sent(List<JComponent> out, SiteSends.Shown sent, boolean route)
+	{
+		if (sent.setup != null && !route)
+		{
+			out.add(bankRow(sent.setup, "Show this setup in your bank", () -> panel.openSetup()));
+		}
+		if (sent.bank != null)
+		{
+			out.add(bankRow("Your bank layout", "Show " + sent.bank, () -> panel.openBank()));
+		}
+	}
+
+	private JComponent bankRow(String title, String sub, Runnable open)
+	{
+		GoalsPanel.Card c = new GoalsPanel.Card();
+		c.icon = panel.cropIcon(ItemID.BANK_FILLER);
+		c.iconSize = 20;
+		c.title = title;
+		c.sub = sub;
+		c.chevron = Look.Mark.NEXT;
+		c.click = open;
+		c.tooltip = "In your bank now, or the next time you open it";
+		return panel.card(c);
+	}
+
+	/* ---- layout */
+
+	private static JPanel bright()
+	{
+		JPanel p = new JPanel(new DynamicGridLayout(0, 1, 0, 0))
+		{
+			@Override
+			protected void paintComponent(Graphics g)
+			{
+				Graphics2D g2 = (Graphics2D) g.create();
+				Look.smooth(g2);
+				Look.bright(g2, getWidth(), getHeight());
+				g2.dispose();
+			}
+		};
+		p.setOpaque(false);
+		p.setBorder(new EmptyBorder(0, 0, 10, 0));
+		return p;
+	}
+
+	private static JComponent across(JComponent a, JComponent b)
+	{
+		JPanel p = new JPanel(new GridLayout(1, 2, 4, 0));
+		p.setOpaque(false);
+		p.add(a);
+		p.add(b);
+		return p;
+	}
+
+	/** Two buttons: the main one takes the room the other leaves. */
+	private static JComponent beside(JComponent main, JComponent other, int width)
+	{
+		JPanel p = new JPanel(new BorderLayout(6, 0));
+		p.setOpaque(false);
+		other.setPreferredSize(new Dimension(width, main.getPreferredSize().height));
+		p.add(main, BorderLayout.CENTER);
+		p.add(other, BorderLayout.EAST);
+		return p;
+	}
+
+	private static JComponent padded(JComponent c)
+	{
+		JPanel p = new JPanel(new BorderLayout());
+		p.setOpaque(false);
+		p.setBorder(new EmptyBorder(0, 10, 0, 10));
+		p.add(c);
+		return p;
+	}
+
+	private static JComponent gap(int height)
+	{
+		return new Press(height, 0, null)
+		{
+			@Override
+			void draw(Graphics2D g, int w, int h)
+			{
+			}
+		};
+	}
+}

@@ -290,6 +290,17 @@ class SentRoute
 		return boss != null && me.distanceTo2D(boss) < end.clicks.get(end.clicks.size() - 1).at.distanceTo2D(boss);
 	}
 
+	/** How far along the way or the run the player is, or null with neither. */
+	RouteProgress progress()
+	{
+		if (to == null || steps == null)
+		{
+			return null;
+		}
+		List<RouteSteps.Line> way = steps.lines(here(), carried(), stage);
+		return run == null ? RouteProgress.route(steps.name, way) : RouteProgress.run(run.title(), steps.name, run.partCount(), run.lines(way));
+	}
+
 	/** What to say in the chat, once tick() has said the player arrived. */
 	String arrived()
 	{

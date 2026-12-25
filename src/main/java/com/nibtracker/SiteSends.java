@@ -8,6 +8,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -92,13 +93,16 @@ class SiteSends
 		final String setup;
 		final String bank;
 		final String note;
+		/* How far along the route or the run they are, or null with neither. */
+		final RouteProgress progress;
 
-		Shown(String route, String setup, String bank, String note)
+		Shown(String route, String setup, String bank, String note, RouteProgress progress)
 		{
 			this.route = route;
 			this.setup = setup;
 			this.bank = bank;
 			this.note = note;
+			this.progress = progress;
 		}
 	}
 
@@ -132,6 +136,8 @@ class SiteSends
 	private String setupName;
 	private String bankName;
 	private String note = "";
+	/* As the panel last showed it. */
+	private RouteProgress progress;
 
 	@Inject
 	SiteSends(NibTrackerApi api, NibTrackerConfig config, ScheduledExecutorService executor, SentRoute route, SentSetup setup)
@@ -254,6 +260,10 @@ class SiteSends
 			routeOver();
 		}
 		keepRun();
+		if (routeName != null && !Objects.equals(route.progress(), progress))
+		{
+			show();
+		}
 	}
 
 	private void routeOver()
@@ -463,7 +473,8 @@ class SiteSends
 
 	private void show()
 	{
-		panel.accept(onWith == null ? null : new Shown(routeName, setupName, bankName, note));
+		progress = routeName == null ? null : route.progress();
+		panel.accept(onWith == null ? null : new Shown(routeName, setupName, bankName, note, progress));
 	}
 
 	long now()

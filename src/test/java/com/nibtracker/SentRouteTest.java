@@ -162,6 +162,7 @@ public class SentRouteTest
 		route.patches(() -> farm);
 		assertFalse(route.show(new SentRun("a", "Herb run", Arrays.asList(stop("Catherby", catherby), stop("Ardougne", ardougne)))));
 		assertEquals("Herb run | Catherby 0 of 2 done | Teleport: Catherby tablet (now) | Run to the patch | Herb: pick, then plant ranarr | Next: Ardougne", box);
+		assertEquals("RouteProgress(run=Herb run, place=Catherby, step=Teleport: Catherby tablet, done=0, total=2)", route.progress().toString());
 		assertEquals(catherby, arrow);
 		me = catherby;
 		assertFalse(route.tick());

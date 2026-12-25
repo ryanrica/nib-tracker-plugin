@@ -1,0 +1,68 @@
+package com.nibtracker;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.stream.Collectors;
+import org.junit.Test;
+
+public class PatchGroupsTest
+{
+	private static final long NOW = 1_000_000_000L;
+	private static final long MIN = 60_000L;
+
+	private static Routines.Patch patch(String run, String kind, String label, String state, long readyAt)
+	{
+		Routines.Patch p = new Routines.Patch("Catherby", label, label, label, 0, readyAt, "ready".equals(state));
+		p.run = run;
+		p.kind = kind;
+		p.kindLabel = label;
+		p.state = state;
+		return p;
+	}
+
+	private static String names(List<PatchGroups.Group> gs)
+	{
+		return gs.stream().map(g -> g.name + " " + (g.ready > 0 ? g.ready + "/" + g.total : g.wait)).collect(Collectors.joining("; "));
+	}
+
+	@Test
+	public void patchesDoneTogetherAreOneRunReadyOnesFirst()
+	{
+		assertEquals("Herbs, allotments and flowers 2/3; Bird houses 5m; Trees 22m", names(PatchGroups.of(Arrays.asList(
+			patch("tree", "tree", "Trees", "growing", NOW + 22 * MIN),
+			patch("herb", "allotment", "Allotments", "ready", 0),
+			patch("herb", "herb", "Herbs", "growing", NOW + 40 * MIN),
+			patch("herb", "flower", "Flowers", "ready", 0),
+			patch("birdhouse", "birdhouse", "Bird houses", "growing", NOW + 5 * MIN)), NOW)));
+	}
+
+	@Test
+	public void aRunWithNothingPlantedIsLeftOutAndCompostNeverCounts()
+	{
+		assertTrue(PatchGroups.of(Arrays.asList(
+			patch("tree", "tree", "Trees", "empty", 0),
+			patch("herb", "compost", "Compost", "ready", 0)), NOW).isEmpty());
+	}
+
+	@Test
+	public void whatNeedsYouIsCounted()
+	{
+		PatchGroups.Group g = PatchGroups.of(Arrays.asList(
+			patch("herb", "herb", "Herbs", "diseased", 0),
+			patch("herb", "herb", "Herbs", "dead", 0),
+			patch("herb", "herb", "Herbs", "growing", NOW + MIN)), NOW).get(0);
+		assertEquals(2, g.attention);
+		assertEquals(0, g.ready);
+		assertEquals("1m", g.wait);
+	}
+
+	@Test
+	public void aFeedWithoutRunsGroupsByKind()
+	{
+		assertEquals("herb", PatchGroups.key(patch("", "herb", "Herbs", "ready", 0)));
+		assertEquals("Herbs 1/1", names(PatchGroups.of(Collections.singletonList(patch("", "herb", "Herbs", "ready", 0)), NOW)));
+	}
+}

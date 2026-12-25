@@ -191,6 +191,14 @@ class GoalTracker
 	private final Set<String> finishedThisSession = new HashSet<>();
 	private volatile boolean dirty;
 	private boolean questsDirty;
+	/* Which goals last moved, for the panel's Working on; read once per login, null until then. */
+	private LatestFirst latest;
+	/* The goals or the bank came in since the goals were last looked at: what that changes isn't the player getting further. */
+	private boolean quiet;
+	/* Levels, quests and kill counts come in over the first few seconds after a login (epoch seconds, and how many). */
+	private long settled;
+	private static final int SETTLE = 15;
+	private static final String LATEST_KEY = "latestGoals";
 	/* What the panel shows now, so it's only rebuilt when something on it changes. */
 	private String shown;
 
@@ -314,6 +322,7 @@ class GoalTracker
 		royalTrouble = null;
 		togCollecting = 0;
 		togSawTears = false;
+		latest = null;
 		popup.reset();
 		overlay.set(Collections.emptyList());
 		dirty = true;
@@ -336,6 +345,7 @@ class GoalTracker
 				lastGoals = g;
 				goals = GoalProgress.parse(g);
 				questsDirty = true;
+				quiet = true;
 			}
 			List<Routines.Daily> before = dailies;
 			dailies = Routines.dailies(settings.get("dailies"));
@@ -446,7 +456,7 @@ class GoalTracker
 			refreshPanel(Collections.emptyList(), new GoalsPanel.Extras());
 			return;
 		}
-		// Also with no goals: the Slayer task row still shows in the Skills tab.
+		// Also with no goals: the Slayer task, farming and daily tasks still show.
 		List<GoalsPanel.Row> rows = goalRows();
 		Set<String> pins = pins();
 		List<GoalOverlay.Entry> onScreen = new ArrayList<>();
@@ -462,8 +472,42 @@ class GoalTracker
 		}
 		long now = System.currentTimeMillis();
 		GoalsPanel.Extras extras = extras(now, pins, onScreen, rows);
+		extras.latest.addAll(latestGoals(rows, extras.favourites, now / 1000));
 		overlay.set(onScreen);
 		refreshPanel(rows, extras);
+	}
+
+	/**
+	 * The open goals' ids, the one that last moved first (see LatestFirst), the Slayer task among them. When each moved is
+	 * kept for this character, so the order is still there tomorrow.
+	 */
+	private List<String> latestGoals(List<GoalsPanel.Row> rows, Map<String, Set<String>> favourites, long now)
+	{
+		if (latest == null)
+		{
+			latest = new LatestFirst();
+			settled = now + SETTLE;
+			latest.load(configManager.getRSProfileConfiguration(NibTrackerConfig.GROUP, LATEST_KEY));
+		}
+		for (GoalsPanel.Row r : rows)
+		{
+			LatestFirst.Kind kind = r.skill == null ? LatestFirst.Kind.STEP : r.skill == Skill.HITPOINTS ? LatestFirst.Kind.HITPOINTS : LatestFirst.Kind.XP;
+			latest.look(r.id, r.parent.isEmpty() ? r.id : r.parent, r.title + r.detail + r.hint + r.done, kind, quiet || now < settled, now);
+		}
+		// Quiet until the goals themselves have been seen once: the Slayer task's row comes in before them.
+		quiet = false;
+		String save = latest.save(now);
+		if (save != null)
+		{
+			configManager.setRSProfileConfiguration(NibTrackerConfig.GROUP, LATEST_KEY, save);
+		}
+		GoalLayout.Layout layout = GoalLayout.of(rows);
+		List<GoalLayout.Group> open = new ArrayList<>();
+		layout.sections.values().forEach(open::addAll);
+		rows.stream().filter(r -> SLAYER_TASK.equals(r.id)).forEach(r -> open.add(new GoalLayout.Group(r, Collections.emptyList())));
+		Set<String> starred = favourites.values().stream().flatMap(Set::stream).collect(Collectors.toSet());
+		latest.sort(open, starred);
+		return open.stream().map(g -> g.main.id).collect(Collectors.toList());
 	}
 
 	/** A goal on the game screen, in the given box. */
@@ -606,6 +650,7 @@ class GoalTracker
 				(double) (sorted.size() - dueNow.size()) / sorted.size(), false, tip.toString()));
 		}
 
+		x.farmGroups.addAll(PatchGroups.of(farm, now));
 		Set<String> hidden = hiddenRegions();
 		Map<String, List<Routines.Patch>> byRegion = new LinkedHashMap<>();
 		for (Routines.Patch p : farm)
@@ -644,6 +689,7 @@ class GoalTracker
 				v.id = p.id();
 				v.name = p.name;
 				v.kind = p.kind;
+				v.run = PatchGroups.key(p);
 				v.state = p.state;
 				v.progress = isReady ? 1 : p.progress;
 				v.attention = p.needsAttention();
@@ -917,12 +963,14 @@ class GoalTracker
 		return new GoalOverlay.Entry(box, icon, v.title, v.value, v.sub, v.progress, v.ready, tip.toString());
 	}
 
-	/** One daily task on the game screen, with its item: Due (in green), or when it resets. */
+	/** One daily task on the game screen, with its item: how many it gives (in green) while it's due, or when it resets. */
 	private GoalOverlay.Entry dailyEntry(Routines.Daily d, long at, long now, String box)
 	{
 		boolean due = at <= now;
+		int amount = DailySignals.amount(d, client::getVarbitValue);
 		String tip = ColorUtil.wrapWithColorTag(Text.escapeJagex(d.label), TIP_TITLE) + (d.how.isEmpty() ? "" : "</br>" + Text.escapeJagex(d.how));
-		return new GoalOverlay.Entry(box, itemManager.getImage(DailySignals.icon(d)), d.label, status(d, at, now), d.how, -1, due, tip);
+		return new GoalOverlay.Entry(box, itemManager.getImage(DailySignals.icon(d)), d.label,
+			due && amount > 0 ? String.valueOf(amount) : status(d, at, now), d.how, -1, due, tip);
 	}
 
 	/** Due, or when it's next due; a by-approval task (Miscellania) has no timer, so it's Topped up instead. */
@@ -1326,8 +1374,8 @@ class GoalTracker
 	}
 
 	/**
-	 * The current Slayer task, its own row at the top of the Skills tab: its monster's picture, name, kills left, a bar
-	 * for kills done out of the task, and Konar's area. How to get there is left to Nib Tracker (the row links to its
+	 * The current Slayer task, a row of its own among the goals: its monster's picture, name, kills left, a bar for kills
+	 * done out of the task, and Konar's area. How to get there is left to Nib Tracker (the row links to its
 	 * Slayer page). Null when there's no task.
 	 */
 	private GoalsPanel.Row slayerTaskRow()
@@ -1340,11 +1388,12 @@ class GoalTracker
 		String name = t.get("name").getAsString();
 		int left = t.get("remaining").getAsInt(), amount = Math.max(left, t.has("amount") ? t.get("amount").getAsInt() : left);
 		String where = t.has("location") ? t.get("location").getAsString() : "";
-		GoalsPanel.Row row = new GoalsPanel.Row(SLAYER_TASK, "Skills", "Task: " + name,
-			left + " left", (amount - left) + " of " + amount + " killed" + (where.isEmpty() ? "" : "  ·  " + where),
+		GoalsPanel.Row row = new GoalsPanel.Row(SLAYER_TASK, "Skills", name,
+			left + " left", "Slayer task" + (where.isEmpty() ? "" : ", " + where),
 			amount > 0 ? (double) (amount - left) / amount : -1, false, 0, null, null, taskIcon(name), NibTrackerApi.SITE + "/#slayer");
-		// Not a goal: left out of the goal count, and drawn by the Skills tab itself.
+		// Not a goal: left out of the goal count, and drawn by the panel's pages themselves.
 		row.extra = true;
+		row.info = (amount - left) + " of " + amount + " killed";
 		return row;
 	}
 
@@ -1431,7 +1480,7 @@ class GoalTracker
 				skill = skill(g.str("skill"));
 				break;
 			case "kc":
-				skill = Skill.SLAYER;
+				skill = BossIcon.item(g.str("boss")) > 0 ? null : Skill.SLAYER;
 				break;
 			case "clog_item":
 			case "item_owned":
@@ -1442,7 +1491,7 @@ class GoalTracker
 		}
 		GoalsPanel.Row row = new GoalsPanel.Row(g.id, category, g.title, r.detail, r.hint, r.progress, r.done, g.points, skill,
 			item == null || item.isEmpty() ? null : item, GoalsPanel.fallbackItem(category), link(g, planner));
-		row.itemId = item == null ? 0 : g.itemId();
+		row.itemId = "kc".equals(g.type) ? BossIcon.item(g.str("boss")) : item == null ? 0 : g.itemId();
 		row.parent = g.parent;
 		row.serverDone = g.done;
 		row.partsDone = g.partsDone;
@@ -1531,7 +1580,9 @@ class GoalTracker
 		questsDirty = false;
 		if (items && namesDirty)
 		{
-			facts.bankSeen = containers.containsKey(InventoryID.BANK);
+			boolean bank = containers.containsKey(InventoryID.BANK);
+			quiet |= bank != facts.bankSeen;
+			facts.bankSeen = bank;
 			facts.bank.clear();
 			facts.carried.clear();
 			names(containers.get(InventoryID.BANK), facts.bank);
@@ -1592,7 +1643,7 @@ class GoalTracker
 		{
 			return;
 		}
-		String title = planner != null && sink.active() ? "Goals: " + planner : "Goals";
+		String title = planner != null && sink.active() ? planner : GoalsPanel.HOME;
 		String message;
 		if (!config.syncEnabled() || config.pluginKey().trim().isEmpty())
 		{
@@ -1614,10 +1665,6 @@ class GoalTracker
 		{
 			message = "Nib Tracker's server isn't sending goals yet. It needs updating (plugin.sql).";
 		}
-		else if (rows.stream().allMatch(r -> r.extra))
-		{
-			message = "No open goals. Add some in Nib Tracker, or open it once with this character selected so it sends them.";
-		}
 		else
 		{
 			// A notice from Nib Tracker (an update to get, a key that stopped working) shows in the panel, never on the
@@ -1632,6 +1679,7 @@ class GoalTracker
 		}
 		key.append('|').append(extras.dailiesOn).append(extras.farmOn).append(extras.dailiesPinned).append(extras.farmPinned)
 			.append(extras.hiddenRegions).append(extras.allRegions).append(extras.pins).append(extras.favourites);
+		key.append(extras.latest);
 		for (GoalsPanel.DailyView d : extras.dailies)
 		{
 			key.append('|').append(d.id).append(d.status);

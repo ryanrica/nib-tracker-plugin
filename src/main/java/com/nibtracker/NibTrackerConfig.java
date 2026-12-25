@@ -249,7 +249,7 @@ public interface NibTrackerConfig extends Config
 
 	@ConfigSection(
 		name = "Goals",
-		description = "Your Nib Tracker goals, in the Goals side panel",
+		description = "Your Nib Tracker goals, in the side panel",
 		position = 30
 	)
 	String goals = "goals";
@@ -280,19 +280,19 @@ public interface NibTrackerConfig extends Config
 
 	enum OverlayStyle
 	{
-		/** A card: each entry with its icon, name, value, a progress bar and a line of detail (the next teleport, the task). */
+		/** A slim line each: icon, name, value and a progress bar. */
 		DETAILED,
-		/** Small boxes: icon and value only, details on hover. */
+		/** Small squares: icon and value only, details on hover. */
 		COMPACT
 	}
 
-	@ConfigItem(keyName = "overlayStyle", name = "On-screen style", description = "Detailed shows each goal's name, progress bar and next step; Compact shows just the icon and number (hover for details)", section = goals, position = 33)
+	@ConfigItem(keyName = "overlayStyle", name = "On-screen style", description = "Compact shows a small square each, with its icon and number; Detailed shows a slim line each, with its name and progress (hover over either for more)", section = goals, position = 33)
 	default OverlayStyle overlayStyle()
 	{
-		return OverlayStyle.DETAILED;
+		return OverlayStyle.COMPACT;
 	}
 
-	@ConfigItem(keyName = "overlaySize", name = "On-screen goal size", description = "How big goals you show on the game screen are (right-click a goal in the Goals panel to show it). Hold Alt to move them.", section = goals, position = 34)
+	@ConfigItem(keyName = "overlaySize", name = "On-screen goal size", description = "How big goals you show on the game screen are (right-click a goal in the side panel to show it). Hold Alt to move them.", section = goals, position = 34)
 	default OverlaySize overlaySize()
 	{
 		return OverlaySize.SMALL;
@@ -304,13 +304,13 @@ public interface NibTrackerConfig extends Config
 		return true;
 	}
 
-	@ConfigItem(keyName = "dailiesPanel", name = "Daily tasks in the panel", description = "List the daily tasks you've switched on in Nib Tracker, and tick them off from the Goals panel", section = goals, position = 36)
+	@ConfigItem(keyName = "dailiesPanel", name = "Daily tasks in the panel", description = "List the daily tasks you've switched on in Nib Tracker, and tick them off from the side panel", section = goals, position = 36)
 	default boolean dailiesPanel()
 	{
 		return true;
 	}
 
-	@ConfigItem(keyName = "farmingPanel", name = "Farming in the panel", description = "List your farm patches and bird houses by region, with time until they're ready (from RuneLite's Time Tracking, through Nib Tracker)", section = goals, position = 37)
+	@ConfigItem(keyName = "farmingPanel", name = "Farming in the panel", description = "List your farm runs and patches, with time until they're ready (from RuneLite's Time Tracking, through Nib Tracker)", section = goals, position = 37)
 	default boolean farmingPanel()
 	{
 		return true;
@@ -336,7 +336,7 @@ public interface NibTrackerConfig extends Config
 	}
 
 	// Unreleased under "farmFavouritesView" (which saved its first default, by kind); a new key so run order is the default.
-	@ConfigItem(keyName = "farmFavouritesOrder", name = "Farming favourites", description = "How Overview lists your favourite patches: by kind of patch (herbs, trees...), or in run order, one stop per place with the teleport to get there", section = goals, position = 38)
+	@ConfigItem(keyName = "farmFavouritesOrder", name = "Farming favourites", description = "How your favourites list your favourite patches: by kind of patch (herbs, trees...), or in run order, one stop per place with the teleport to get there", section = goals, position = 38)
 	default FarmFavourites farmFavouritesView()
 	{
 		return FarmFavourites.RUN_ORDER;
@@ -357,7 +357,7 @@ public interface NibTrackerConfig extends Config
 		return "";
 	}
 
-	/* The goals shown on the game screen, by id. Set from the Goals panel's right-click menu. */
+	/* The goals shown on the game screen, by id. Set from the panel's right-click menu. */
 	String PINNED_GOALS = "pinnedGoals";
 
 	@ConfigItem(keyName = PINNED_GOALS, name = "", description = "", hidden = true)
