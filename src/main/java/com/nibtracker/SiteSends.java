@@ -270,6 +270,11 @@ class SiteSends
 		{
 			config.sentRun(run.saved());
 		}
+		String partDone = run == null ? null : run.partDone();
+		if (partDone != null)
+		{
+			say.accept("Nib Tracker: " + partDone);
+		}
 		if (run != null && run.over())
 		{
 			run = null;
@@ -618,11 +623,12 @@ class SiteSends
 			{
 				patches.add(new String[]{p.getAsJsonArray().get(0).getAsString(), p.getAsJsonArray().get(1).getAsString()});
 			}
+			String part = s.has("run") ? text(s.get("run"), MAX_TAB) : "";
 			if (name.isEmpty() || place == null || jobs.size() > MAX_JOBS || patches.size() > MAX_PATCHES || from.size() > MAX_STOPS)
 			{
 				return Collections.emptyList();
 			}
-			out.add(new SentRun.Stop(name, place, way.isEmpty() ? null : way.get(0), jobs, patches));
+			out.add(new SentRun.Stop(name, place, way.isEmpty() ? null : way.get(0), jobs, patches, part.isEmpty() ? null : part));
 		}
 		return out;
 	}

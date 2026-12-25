@@ -335,7 +335,7 @@ class SentRoute
 		WorldPoint me = here();
 		if (run != null)
 		{
-			box(run.name, steps.name, run.count(), run.lines(steps.lines(me, carried(), stage)), run.after());
+			box(run.title(), steps.name, run.partCount(), run.lines(steps.lines(me, carried(), stage)), run.after());
 			return;
 		}
 		box(steps.name, stage == RouteSteps.Stage.WALK ? steps.left(me) : "Nearly there", steps.lines(me, carried(), stage));

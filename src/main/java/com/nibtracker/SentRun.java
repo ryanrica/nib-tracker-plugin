@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.stream.IntStream;
 import net.runelite.api.coords.WorldPoint;
 
 /**
@@ -23,14 +24,17 @@ class SentRun
 		/* The first ones say what to do with each patch, in the patches' order; any after those are notes. */
 		final List<String> jobs;
 		final List<String[]> patches;
+		/* Which part of the run it's on, such as "Tree run" after a herb run; null when the run is all one. */
+		final String part;
 
-		Stop(String name, WorldPoint place, RouteSteps.Way way, List<String> jobs, List<String[]> patches)
+		Stop(String name, WorldPoint place, RouteSteps.Way way, List<String> jobs, List<String[]> patches, String part)
 		{
 			this.name = name;
 			this.place = place;
 			this.way = way;
 			this.jobs = Collections.unmodifiableList(jobs);
 			this.patches = Collections.unmodifiableList(patches);
+			this.part = part;
 		}
 	}
 
@@ -63,6 +67,8 @@ class SentRun
 	/* What the patches here looked like once the player was there, null before that. */
 	private String found;
 	private boolean worked;
+	/* What to say of a part that has just been finished, null when nothing is. */
+	private String partDone;
 
 	SentRun(String id, String name, List<Stop> stops)
 	{
@@ -83,6 +89,7 @@ class SentRun
 		}
 		saved.getChars(id.length() + 1, saved.length(), state, 0);
 		go(next(-1));
+		partDone = null;
 	}
 
 	/** What became of each stop, to keep over a restart: the website hands a run out again for half an hour. */
@@ -151,6 +158,11 @@ class SentRun
 
 	private void go(int to)
 	{
+		String part = at < 0 || to < 0 ? null : stops.get(at).part, next = to < 0 ? null : stops.get(to).part;
+		if (part != null && next != null && !part.equals(next) && IntStream.range(0, state.length).noneMatch(i -> !over(i) && part.equals(stops.get(i).part)))
+		{
+			partDone = part + " done. Next: " + next + ", " + stops.get(to).name + ".";
+		}
 		at = to;
 		here = 0;
 		settled = 0;
@@ -327,13 +339,52 @@ class SentRun
 	/** How far the run is, as "2 of 6 done". */
 	String count()
 	{
-		return new String(state).chars().filter(c -> c == DONE).count() + " of " + stops.size() + " done";
+		return count(null);
+	}
+
+	/** What to call the part of the run this stop is on, or the run itself when it's all one. */
+	String title()
+	{
+		return stop().part == null ? name : stop().part;
+	}
+
+	/** How far that part is. */
+	String partCount()
+	{
+		return count(stop().part);
+	}
+
+	private String count(String part)
+	{
+		int all = 0, done = 0;
+		for (int i = 0; i < state.length; i++)
+		{
+			if (part == null || part.equals(stops.get(i).part))
+			{
+				all++;
+				done += state[i] == DONE ? 1 : 0;
+			}
+		}
+		return done + " of " + all + " done";
+	}
+
+	/** "Herb run done. Next: Tree run, Lumbridge.", once when a part of the run is finished; null the rest of the time. */
+	String partDone()
+	{
+		String said = partDone;
+		partDone = null;
+		return said;
 	}
 
 	/** What comes after this stop. */
 	String after()
 	{
 		int n = next(at);
-		return n < 0 ? "Last stop" : "Next: " + stops.get(n).name;
+		if (n < 0)
+		{
+			return "Last stop";
+		}
+		Stop s = stops.get(n);
+		return "Next: " + (s.part == null || s.part.equals(stop().part) ? "" : s.part + ", ") + s.name;
 	}
 }

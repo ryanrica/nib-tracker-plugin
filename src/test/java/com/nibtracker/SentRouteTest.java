@@ -144,8 +144,13 @@ public class SentRouteTest
 
 	private static SentRun.Stop stop(String name, WorldPoint at)
 	{
+		return stop(name, at, null);
+	}
+
+	private static SentRun.Stop stop(String name, WorldPoint at, String part)
+	{
 		RouteSteps.Way way = new RouteSteps.Way(name + " tablet", new WorldPoint(at.getX() + 60, at.getY(), 0), Collections.singletonList("Run to the patch"));
-		return new SentRun.Stop(name, at, way, Collections.singletonList("Herb: pick, then plant ranarr"), Collections.singletonList(new String[]{name, "herb"}));
+		return new SentRun.Stop(name, at, way, Collections.singletonList("Herb: pick, then plant ranarr"), Collections.singletonList(new String[]{name, "herb"}), part);
 	}
 
 	@Test
@@ -187,6 +192,16 @@ public class SentRouteTest
 		route.show(new SentRun("a", "Herb run", Collections.singletonList(stop("Catherby", new WorldPoint(2813, 3463, 0)))));
 		assertTrue(route.nextStop()); // the player never got there, so the planner wouldn't clear it
 		assertEquals(Arrays.asList("path", "clear"), names());
+	}
+
+	@Test
+	public void namesThePartOfTheRunItIsOn()
+	{
+		route.show(new SentRun("a", "Herbs, then trees", Arrays.asList(stop("Catherby", new WorldPoint(2813, 3463, 0), "Herb run"),
+			stop("Lumbridge", new WorldPoint(3193, 3231, 0), "Tree run"), stop("Taverley", new WorldPoint(2936, 3438, 0), "Tree run"))));
+		assertTrue(box, box.startsWith("Herb run | Catherby 0 of 1 done") && box.endsWith("Next: Tree run, Lumbridge"));
+		route.nextStop();
+		assertTrue(box, box.startsWith("Tree run | Lumbridge 0 of 2 done") && box.endsWith("Next: Taverley"));
 	}
 
 	@Test

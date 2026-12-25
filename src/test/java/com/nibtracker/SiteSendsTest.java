@@ -444,6 +444,15 @@ public class SiteSendsTest
 		assertTrue(panel, panel.contains("Vorkath"));
 	}
 
+	@Test
+	public void saysWhenTheNextPartOfARunStarts()
+	{
+		answer = reply(RUN.replace("\"n\":\"Cath<b>erby\"", "\"run\":\"Herb run\",\"n\":\"Catherby\"").replace("\"n\":\"Ardougne\"", "\"run\":\"Tree run\",\"n\":\"Ardougne\""));
+		focus(true);
+		sends.nextStop();
+		assertEquals("say Nib Tracker: Herb run done. Next: Tree run, Ardougne.", did.get(did.size() - 1));
+	}
+
 	/* The website hands everything out again to a RuneLite that has just started. */
 	private void restart()
 	{
@@ -465,6 +474,7 @@ public class SiteSendsTest
 		assertEquals(Collections.singletonList("Herb: pick"), s.jobs);
 		assertEquals("herb", s.patches.get(0)[1]);
 		assertNull(r.stops.get(1).way);
+		assertNull(s.part);
 		for (String bad : new String[]{RUN.replace("2813", "\"x\""), RUN.replace("\"do\"", "\"done\""), RUN.replace("Ardougne", ""),
 			RUN.replace("\"herb\"]", "]"), "{\"kind\":\"run\",\"id\":\"x\",\"data\":{\"name\":\"a\",\"stops\":[]}}", "{\"kind\":\"run\",\"id\":\"x\",\"data\":{\"name\":\"a\"}}"})
 		{

@@ -104,6 +104,7 @@ Tracker** on). Then press **Send to RuneLite** in Nib Tracker and click back int
   what to pick and plant there and which stop comes next. It goes on by itself once every patch there is growing again (from
   RuneLite's own Time Tracking plugin, so keep that on), or when you teleport away. Go to the stops in any order you like: one done
   early counts, and the box goes back to the first still to do. A stop you leave without touching its patches isn't counted, and comes once more at the end.
+  When you sent several runs in one, such as herbs and then trees, the box names and counts the one you're on, and the chat says when the next one starts.
   Shift and right-click the box for **Next stop** or **Clear**. A restart of RuneLite within half an hour of sending carries on where you were.
 - **A gear setup** becomes a tag tab in your bank, through RuneLite's own **Bank Tags** plugin, and opens the next time your
   bank is open. It has the boss's name, with its pet as the picture. **Bank tag tabs** picks between one tab that each new

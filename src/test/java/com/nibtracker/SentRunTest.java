@@ -2,6 +2,7 @@ package com.nibtracker;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import java.util.ArrayList;
@@ -28,8 +29,13 @@ public class SentRunTest
 
 	private static SentRun.Stop stop(String name, WorldPoint at, WorldPoint land, String kind, String job)
 	{
+		return stop(name, at, land, kind, job, null);
+	}
+
+	private static SentRun.Stop stop(String name, WorldPoint at, WorldPoint land, String kind, String job, String part)
+	{
 		RouteSteps.Way way = land == null ? null : new RouteSteps.Way(name + " teleport", land, Collections.singletonList("Run to the patch"));
-		return new SentRun.Stop(name, at, way, Collections.singletonList(job), Collections.singletonList(new String[]{name, kind}));
+		return new SentRun.Stop(name, at, way, Collections.singletonList(job), Collections.singletonList(new String[]{name, kind}), part);
 	}
 
 	private void patch(String region, String kind, String state)
@@ -265,5 +271,52 @@ public class SentRunTest
 		run.end();
 		again.resume(run.saved());
 		assertTrue(again.over());
+	}
+
+	private static SentRun herbsThenTrees()
+	{
+		return new SentRun("a1", "Herbs, then trees", Arrays.asList(
+			stop("Catherby", CATHERBY, CAMELOT, "herb", "Herb: pick", "Herb run"),
+			stop("Ardougne", ARDOUGNE, CLOAK, "herb", "Herb: pick", "Herb run"),
+			stop("Falador", FALADOR, null, "tree", "Tree: check", "Tree run")));
+	}
+
+	@Test
+	public void saysOnceWhenAPartIsDone()
+	{
+		SentRun r = herbsThenTrees();
+		assertEquals("Herb run", r.title());
+		assertEquals("0 of 2 done", r.partCount());
+		assertEquals("0 of 3 done", r.count());
+		r.skip();
+		assertNull(r.partDone());
+		assertEquals("Next: Tree run, Falador", r.after());
+		r.skip();
+		assertEquals("Herb run done. Next: Tree run, Falador.", r.partDone());
+		assertNull(r.partDone());
+		assertEquals("Tree run", r.title());
+		assertEquals("0 of 1 done", r.partCount());
+		SentRun again = herbsThenTrees();
+		again.resume(r.saved());
+		assertNull(again.partDone());
+		r.skip();
+		assertNull(r.partDone());
+	}
+
+	@Test
+	public void aTreeDoneEarlyDoesNotEndTheHerbs()
+	{
+		SentRun r = herbsThenTrees();
+		patch("Falador", "tree", "growing");
+		for (int i = 0; i < 5; i++)
+		{
+			r.tick(FALADOR, FALADOR, farm, NOW);
+		}
+		assertEquals("Catherby", r.stop().name);
+		assertEquals("Tree run done. Next: Herb run, Catherby.", r.partDone());
+		r.skip();
+		r.skip();
+		assertTrue(r.over());
+		assertNull(r.partDone());
 	}
 }
