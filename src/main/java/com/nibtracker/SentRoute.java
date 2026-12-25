@@ -448,7 +448,7 @@ class SentRoute
 			.filter(Objects::nonNull)
 			.flatMap(c -> Arrays.stream(c.getItems()))
 			.filter(i -> i.getId() > 0)
-			.map(i -> itemManager.getItemComposition(i.getId()).getName())
+			.map(i -> itemManager.getItemComposition(i.getId()).getMembersName())
 			.collect(Collectors.toSet());
 	}
 

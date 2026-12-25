@@ -1562,7 +1562,7 @@ class GoalTracker
 		}
 		for (Map.Entry<Integer, Long> e : counts.entrySet())
 		{
-			into.merge(itemManager.getItemComposition(e.getKey()).getName().toLowerCase(Locale.ROOT), e.getValue(), Long::sum);
+			into.merge(itemManager.getItemComposition(e.getKey()).getMembersName().toLowerCase(Locale.ROOT), e.getValue(), Long::sum);
 		}
 	}
 
