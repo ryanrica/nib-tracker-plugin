@@ -69,7 +69,7 @@ class RouteOverlay extends OverlayPanel
 		}
 	}
 
-	/** A farm run: the stop they're on, which one it is, what to do and what comes after. */
+	/** A farm run: the stop they're on, how many are done, what to do and what comes after. */
 	void run(String name, String stop, String count, List<RouteSteps.Line> lines, String after)
 	{
 		offerNext(true);

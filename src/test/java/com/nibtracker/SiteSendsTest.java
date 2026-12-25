@@ -412,15 +412,15 @@ public class SiteSendsTest
 	{
 		answer = reply(ROUTE, RUN);
 		focus(true);
-		assertEquals("say Nib Tracker: Herb run, stop 1 of 2: Catherby.", did.get(3));
+		assertEquals("say Nib Tracker: Herb run, 0 of 2 done. Next: Catherby.", did.get(3));
 		assertTrue(panel, panel.contains("Herb run") && !panel.contains("Vorkath"));
 		sends.nextStop();
-		assertEquals("n1:10", keptRun);
+		assertEquals("n1:20", keptRun);
 		restart();
 		assertEquals("run Herb run at Ardougne", did.get(did.size() - 2));
 		next = "Herb run done.";
 		sends.nextStop();
-		assertEquals("n1:11", keptRun);
+		assertEquals("n1:22", keptRun);
 		assertEquals("say Nib Tracker: Herb run done.", did.get(did.size() - 1));
 		assertFalse(panel, panel.contains("Herb run"));
 		int before = did.size();

@@ -410,7 +410,7 @@ class SiteSends
 				run = s.run;
 				routeName = s.name;
 				boolean planned = route.show(run);
-				say.accept("Nib Tracker: " + s.name + ", stop " + run.count() + ": " + run.stop().name + "."
+				say.accept("Nib Tracker: " + s.name + ", " + run.count() + ". Next: " + run.stop().name + "."
 					+ (planned ? "" : " For a path to walk, add Shortest Path or Reimagined World Map from the Plugin Hub."));
 				break;
 			case SETUP:

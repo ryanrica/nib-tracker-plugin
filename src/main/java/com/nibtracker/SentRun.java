@@ -8,8 +8,9 @@ import net.runelite.api.coords.WorldPoint;
 
 /**
  * A farm run the player sent from the website: its stops in order, which one they're on, and what is left to do there. A stop
- * is over when none of its patches is left to pick, clear or plant, or when the player goes on by teleport after having been
- * there: nobody has to click through it. Stops can be done in any order. Pure, so it can be tested.
+ * is done when none of its patches is left to pick, clear or plant, or when the player goes on by teleport after doing
+ * something there: nobody has to click through it. Stops can be done in any order: one done out of turn counts, and the run
+ * goes back to the first still to do. Pure, so it can be tested.
  */
 class SentRun
 {
@@ -44,11 +45,14 @@ class SentRun
 	   gardener to pay. */
 	private static final int STAYED = 5, SETTLE = 3, PAYING = 25;
 	private static final int BIRD_HOUSES = 4;
+	/* What became of a stop. LATER was left as it was in its turn, so it comes once more after the others; SKIPPED isn't
+	   coming again. */
+	private static final char TO_DO = '0', DONE = '1', SKIPPED = '2', LATER = '3';
 
 	final String id;
 	final String name;
 	final List<Stop> stops;
-	private final boolean[] done;
+	private final char[] state;
 	private int at;
 	/* Ticks since the player got to this stop, 0 before that. */
 	private int here;
@@ -56,39 +60,35 @@ class SentRun
 	private boolean open;
 	private int settled;
 	private boolean[] planted;
+	/* What the patches here looked like once the player was there, null before that. */
+	private String found;
+	private boolean worked;
 
 	SentRun(String id, String name, List<Stop> stops)
 	{
 		this.id = id;
 		this.name = name;
 		this.stops = Collections.unmodifiableList(stops);
-		done = new boolean[stops.size()];
+		state = new char[stops.size()];
+		Arrays.fill(state, TO_DO);
 		go(0);
 	}
 
 	/** Carries on where it was, from what {@link #saved} gave; another run's is ignored. */
 	void resume(String saved)
 	{
-		if (saved == null || !saved.startsWith(id + ":") || saved.length() != id.length() + 1 + done.length)
+		if (saved == null || !saved.startsWith(id + ":") || saved.length() != id.length() + 1 + state.length)
 		{
 			return;
 		}
-		for (int i = 0; i < done.length; i++)
-		{
-			done[i] = saved.charAt(id.length() + 1 + i) == '1';
-		}
+		saved.getChars(id.length() + 1, saved.length(), state, 0);
 		go(next(-1));
 	}
 
-	/** Which stops are done, to keep over a restart: the website hands a run out again for half an hour. */
+	/** What became of each stop, to keep over a restart: the website hands a run out again for half an hour. */
 	String saved()
 	{
-		StringBuilder s = new StringBuilder(id).append(':');
-		for (boolean d : done)
-		{
-			s.append(d ? '1' : '0');
-		}
-		return s.toString();
+		return id + ':' + new String(state);
 	}
 
 	/** The stop they're on, counted from 0, or -1 when the run is over. */
@@ -117,15 +117,35 @@ class SentRun
 	{
 		if (!over())
 		{
-			done[at] = true;
-			go(next(at));
+			leave(worked ? DONE : SKIPPED);
 		}
+	}
+
+	private void leave(char as)
+	{
+		state[at] = as;
+		go(next(-1));
+	}
+
+	/* What leaving this stop without planting it all makes of it: done if anything was, or if Time Tracking can't tell. Left as
+	   it was, it keeps its turn if that hasn't come, and otherwise comes once more. */
+	private char left()
+	{
+		if (here <= STAYED)
+		{
+			return state[at];
+		}
+		if (worked || found == null || found.isEmpty())
+		{
+			return DONE;
+		}
+		return at != next(-1) ? state[at] : state[at] == LATER ? SKIPPED : LATER;
 	}
 
 	/** Ends it. */
 	void end()
 	{
-		Arrays.fill(done, true);
+		Arrays.fill(state, DONE);
 		go(-1);
 	}
 
@@ -135,21 +155,32 @@ class SentRun
 		here = 0;
 		settled = 0;
 		open = false;
+		found = null;
+		worked = false;
 		planted = new boolean[to < 0 ? 0 : stops.get(to).patches.size()];
 	}
 
-	/* The first stop not done after this one, or from the start; -1 when there is none. */
-	private int next(int from)
+	/* The first stop still to do other than this one, those left for later last; -1 when there is none. */
+	private int next(int but)
 	{
-		for (int i = 1; i <= done.length; i++)
+		int later = -1;
+		for (int i = 0; i < state.length; i++)
 		{
-			int k = Math.floorMod(from + i, done.length);
-			if (!done[k])
+			if (i != but && state[i] == TO_DO)
 			{
-				return k;
+				return i;
+			}
+			if (i != but && state[i] == LATER && later < 0)
+			{
+				later = i;
 			}
 		}
-		return -1;
+		return later;
+	}
+
+	private boolean over(int stop)
+	{
+		return state[stop] == DONE || state[stop] == SKIPPED;
 	}
 
 	/** Once a tick: where the player is, where they were a tick ago (either may be null), and every patch RuneLite knows. */
@@ -162,10 +193,7 @@ class SentRun
 		int by = by(me);
 		if (by >= 0 && by != at)
 		{
-			if (here >= STAYED)
-			{
-				done[at] = true;
-			}
+			state[at] = here > 0 ? left() : state[at];
 			go(by);
 		}
 		if (here > 0 || by == at)
@@ -179,11 +207,21 @@ class SentRun
 			planted[i] = planted(s.patches.get(i), farm, now);
 			all &= planted[i];
 		}
+		if (here > SETTLE)
+		{
+			String looks = looks(s, farm, now);
+			found = found == null ? looks : found;
+			worked |= !looks.equals(found);
+		}
 		open |= !all;
 		settled = all && (open || here > 0) ? settled + 1 : 0;
-		if (settled > (open && pays(s) ? PAYING : SETTLE) || here > STAYED && left(me, was))
+		if (settled > (open && pays(s) ? PAYING : SETTLE))
 		{
-			skip();
+			leave(DONE);
+		}
+		else if (here > 0 && away(me, was))
+		{
+			leave(left());
 		}
 	}
 
@@ -194,9 +232,9 @@ class SentRun
 		{
 			return at;
 		}
-		for (int i = 0; i < done.length; i++)
+		for (int i = 0; i < state.length; i++)
 		{
-			if (!done[i] && me.distanceTo(stops.get(i).place) <= HERE)
+			if (!over(i) && me.distanceTo(stops.get(i).place) <= HERE)
 			{
 				return i;
 			}
@@ -204,15 +242,35 @@ class SentRun
 		return -1;
 	}
 
-	private boolean left(WorldPoint me, WorldPoint was)
+	private boolean away(WorldPoint me, WorldPoint was)
 	{
 		if (was == null || me.distanceTo(was) <= STEP)
 		{
 			return false;
 		}
 		int n = next(at);
-		RouteSteps.Way way = n < 0 || n == at ? null : stops.get(n).way;
+		RouteSteps.Way way = n < 0 ? null : stops.get(n).way;
 		return me.distanceTo2D(stop().place) > AWAY || way != null && me.distanceTo(way.land) <= LANDED;
+	}
+
+	/* What RuneLite knows of a stop's patches that changes when the player does something with them, and not by growing. */
+	private static String looks(Stop s, List<Routines.Patch> farm, long now)
+	{
+		StringBuilder out = new StringBuilder();
+		for (Routines.Patch p : farm)
+		{
+			if (s.patches.stream().anyMatch(q -> of(q, p)))
+			{
+				boolean ready = "ready".equals(p.state) || p.readyAt(now);
+				out.append(p.name).append(ready ? "ready" + p.progress : p.state).append(p.itemId).append(p.crop).append(';');
+			}
+		}
+		return out.toString();
+	}
+
+	private static boolean of(String[] patch, Routines.Patch p)
+	{
+		return patch[0].equals(p.region) && kind(patch[1]).equals(kind(p.kind));
 	}
 
 	/** Whether nothing is left to do with these patches: all of them are growing. One RuneLite hasn't seen may need planting. */
@@ -222,7 +280,7 @@ class SentRun
 		int growing = 0;
 		for (Routines.Patch p : farm)
 		{
-			if (!patch[0].equals(p.region) || !kind(patch[1]).equals(kind(p.kind)))
+			if (!of(patch, p))
 			{
 				continue;
 			}
@@ -266,16 +324,16 @@ class SentRun
 		return out;
 	}
 
-	/** Which stop this is, as "2 of 6". */
+	/** How far the run is, as "2 of 6 done". */
 	String count()
 	{
-		return at + 1 + " of " + stops.size();
+		return new String(state).chars().filter(c -> c == DONE).count() + " of " + stops.size() + " done";
 	}
 
 	/** What comes after this stop. */
 	String after()
 	{
 		int n = next(at);
-		return n < 0 || n == at ? "Last stop" : "Next: " + stops.get(n).name;
+		return n < 0 ? "Last stop" : "Next: " + stops.get(n).name;
 	}
 }

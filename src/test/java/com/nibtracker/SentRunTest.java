@@ -66,7 +66,7 @@ public class SentRunTest
 	{
 		patch("Catherby", "herb", "ready");
 		assertEquals(Arrays.asList("Teleport: X (now)", "Herb: pick, then plant ranarr"), text(run));
-		assertEquals("1 of 3", run.count());
+		assertEquals("0 of 3 done", run.count());
 		assertEquals("Next: Ardougne", run.after());
 		stand(CAMELOT, 5);
 		assertFalse(run.there());
@@ -164,7 +164,7 @@ public class SentRunTest
 	{
 		run.skip();
 		run.skip();
-		assertEquals("3 of 3", run.count());
+		assertEquals("0 of 3 done", run.count()); // gone past, not done
 		assertEquals("Last stop", run.after());
 		patch("Falador", "tree", "ready");
 		stand(FALADOR, 5);
@@ -176,19 +176,78 @@ public class SentRunTest
 	}
 
 	@Test
-	public void stopsCanBeDoneInAnyOrder()
+	public void aStopDoneOutOfTurnCountsAsOneAndTheRunGoesBackToItsOrder()
 	{
+		patch("Catherby", "herb", "ready");
 		patch("Ardougne", "herb", "ready");
 		stand(ARDOUGNE, 6);
-		assertEquals(1, run.at());
+		assertEquals("Ardougne", run.stop().name);
 		assertTrue(run.there());
+		assertEquals("0 of 3 done", run.count());
+		assertEquals("Next: Catherby", run.after());
 		patch("Ardougne", "herb", "growing");
 		stand(ARDOUGNE, 5);
-		assertEquals("Falador", run.stop().name);
+		assertEquals("Catherby", run.stop().name);
+		assertEquals("1 of 3 done", run.count());
+		assertEquals("Next: Falador", run.after());
+		stand(CAMELOT, 1);
+		assertEquals("Catherby", run.stop().name);
+	}
+
+	@Test
+	public void passingAStopOutOfTurnLeavesItForItsTurn()
+	{
+		patch("Catherby", "herb", "ready");
+		patch("Ardougne", "herb", "ready");
+		stand(ARDOUGNE, 20); // for the seeds, say, not the patch
+		stand(CAMELOT, 1);
+		assertEquals("Catherby", run.stop().name);
+		assertFalse(run.there());
+		assertEquals("a1:000", run.saved());
+		assertEquals("Next: Ardougne", run.after());
+	}
+
+	@Test
+	public void aStopLeftAsItWasComesBackOnceAfterTheOthers()
+	{
+		patch("Catherby", "herb", "ready");
+		patch("Ardougne", "herb", "ready");
+		patch("Falador", "tree", "ready");
+		stand(CATHERBY, 10);
+		stand(CLOAK, 1); // no seeds
+		assertEquals("Ardougne", run.stop().name);
+		assertEquals("0 of 3 done", run.count());
 		run.skip();
-		assertEquals("Catherby", run.stop().name); // the one passed over still comes
 		run.skip();
+		assertEquals("Catherby", run.stop().name);
+		assertEquals("Last stop", run.after());
+		stand(CATHERBY, 10);
+		stand(new WorldPoint(3200, 3200, 0), 1);
 		assertTrue(run.over());
+		assertEquals("a1:222", run.saved());
+	}
+
+	@Test
+	public void pickingWithoutPlantingCountsAsDone()
+	{
+		patch("Catherby", "herb", "ready");
+		farm.get(0).progress = 1;
+		stand(CATHERBY, 10);
+		farm.get(0).progress = 0; // fruit picked, the tree stays
+		stand(CATHERBY, 2);
+		stand(CLOAK, 1);
+		assertEquals("Ardougne", run.stop().name);
+		assertEquals("1 of 3 done", run.count());
+	}
+
+	@Test
+	public void teleportingStraightOutIsNotAVisit()
+	{
+		patch("Ardougne", "herb", "ready");
+		stand(ARDOUGNE, 3);
+		stand(new WorldPoint(3200, 3200, 0), 1);
+		assertEquals("Catherby", run.stop().name);
+		assertFalse(run.there());
 	}
 
 	@Test

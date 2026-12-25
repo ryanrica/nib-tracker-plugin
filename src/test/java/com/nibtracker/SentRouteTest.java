@@ -156,11 +156,11 @@ public class SentRouteTest
 		List<Routines.Patch> farm = new ArrayList<>();
 		route.patches(() -> farm);
 		assertFalse(route.show(new SentRun("a", "Herb run", Arrays.asList(stop("Catherby", catherby), stop("Ardougne", ardougne)))));
-		assertEquals("Herb run | Catherby 1 of 2 | Teleport: Catherby tablet (now) | Run to the patch | Herb: pick, then plant ranarr | Next: Ardougne", box);
+		assertEquals("Herb run | Catherby 0 of 2 done | Teleport: Catherby tablet (now) | Run to the patch | Herb: pick, then plant ranarr | Next: Ardougne", box);
 		assertEquals(catherby, arrow);
 		me = catherby;
 		assertFalse(route.tick());
-		assertEquals("Herb run | Catherby 1 of 2 | Herb: pick, then plant ranarr (now) | Next: Ardougne", box);
+		assertEquals("Herb run | Catherby 0 of 2 done | Herb: pick, then plant ranarr (now) | Next: Ardougne", box);
 		assertNull(arrow);
 		assertEquals(0, pins.size());
 		Routines.Patch p = new Routines.Patch("Catherby", "", "", "", 0, Long.MAX_VALUE, false);
@@ -170,7 +170,7 @@ public class SentRouteTest
 		{
 			route.tick();
 		}
-		assertTrue(box, box.startsWith("Herb run | Ardougne 2 of 2 | Teleport: Ardougne tablet (now)") && box.endsWith("Last stop"));
+		assertTrue(box, box.startsWith("Herb run | Ardougne 1 of 2 done | Teleport: Ardougne tablet (now)") && box.endsWith("Last stop"));
 		assertEquals(ardougne, arrow);
 		assertEquals("Ardougne", pins.get(0).getTooltip());
 		assertTrue(route.nextStop());
