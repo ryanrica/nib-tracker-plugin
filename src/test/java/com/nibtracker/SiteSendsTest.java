@@ -107,7 +107,7 @@ public class SiteSendsTest
 	private final SiteSends sends = new SiteSends(new NibTrackerApi(null, new Gson())
 	{
 		@Override
-		void sent(String k, List<String> have, String run, Consumer<JsonObject> done)
+		void sent(String k, JsonObject who, List<String> have, String run, Consumer<JsonObject> done)
 		{
 			asked.add(new ArrayList<>(have));
 			started = run;
@@ -219,7 +219,7 @@ public class SiteSendsTest
 	};
 
 	{
-		sends.start(() -> playing, msg -> did.add("say " + msg), s -> panel = s == null ? "off" : s.toString());
+		sends.start(() -> playing ? new JsonObject() : null, msg -> did.add("say " + msg), s -> panel = s == null ? "off" : s.toString());
 	}
 
 	@After

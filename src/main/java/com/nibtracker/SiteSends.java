@@ -13,9 +13,9 @@ import java.util.Objects;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import lombok.RequiredArgsConstructor;
@@ -31,7 +31,7 @@ import net.runelite.client.util.Text;
  * What the player pressed "Send to RuneLite" on in Nib Tracker: a place to travel to, a farm run, a gear setup for
  * the bank or a whole bank laid out in tabs. Off unless the player turns it on. The website says that something is waiting in
  * the replies the plugin gets anyway; only then, or when the player comes back to RuneLite, logs in or presses Check now, does
- * it ask, never on a timer. It sends nothing but the plugin key and the ids it already has. Client thread, apart from where
+ * it ask, never on a timer. It sends the plugin key, who is playing and the ids it already has. Client thread, apart from where
  * noted.
  */
 @Slf4j
@@ -107,7 +107,8 @@ class SiteSends
 	@Inject
 	private ClientThread clientThread;
 
-	private BooleanSupplier playing = () -> false;
+	/* The character playing, as the plugin names it to the website, or null. */
+	private Supplier<JsonObject> who = () -> null;
 	private Consumer<String> say = msg -> { };
 	private Consumer<Shown> panel = shown -> { };
 
@@ -134,9 +135,9 @@ class SiteSends
 	private RouteProgress progress;
 
 	/** {@code panel} gets what to show, or null while the switch is off. */
-	void start(BooleanSupplier playing, Consumer<String> say, Consumer<Shown> panel)
+	void start(Supplier<JsonObject> who, Consumer<String> say, Consumer<Shown> panel)
 	{
-		this.playing = playing;
+		this.who = who;
 		this.say = msg -> say.accept("Nib Tracker: " + msg);
 		this.panel = panel;
 		onWith = key();
@@ -303,7 +304,7 @@ class SiteSends
 	/** The panel's Check now, or Start on {@code run}, one saved on the website. */
 	void check(String run)
 	{
-		if (!playing.getAsBoolean())
+		if (who.get() == null)
 		{
 			note = "Log in first";
 			show();
@@ -330,7 +331,7 @@ class SiteSends
 	private void ask(boolean pressed)
 	{
 		long wait = askedAt + GAP_MS - now();
-		if (!pressed && wait > 0 && key() != null && !asking && playing.getAsBoolean())
+		if (!pressed && wait > 0 && key() != null && !asking && who.get() != null)
 		{
 			if (later == null || later.isDone())
 			{
@@ -345,7 +346,7 @@ class SiteSends
 	{
 		back = false;
 		String key = key();
-		if (key == null || asking || !playing.getAsBoolean())
+		if (key == null || asking || who.get() == null)
 		{
 			startNext = asking && run != null ? run : startNext;
 			return;
@@ -353,7 +354,7 @@ class SiteSends
 		cancelLater();
 		askedAt = now();
 		asking = true;
-		api.sent(key, new ArrayList<>(have.values()), run, r -> onClient(() -> {
+		api.sent(key, who.get(), new ArrayList<>(have.values()), run, r -> onClient(() -> {
 			asking = false;
 			apply(r, pressed);
 			String next = startNext;

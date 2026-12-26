@@ -155,8 +155,8 @@ made from your account hash, so name changes and league profiles are kept apart.
 With **Routes and bank tags from the website** on, the plugin also asks Nib Tracker for what you sent: when the answer to
 something it sent anyway says a send is waiting, when you click into RuneLite (at most once every 10 seconds), log in, switch
 this on or press **Check now**, and when you move the mouse or type again after a break and Nib Tracker has answered nothing
-for over a minute. That request holds only your plugin key and which sends it already has, and nothing
-about your character or where it is.
+for over a minute. That request holds your plugin key, which character is playing (so gear for one doesn't land in another's
+bank) and which sends it already has, and nothing about where it is.
 
 It goes to Nib Tracker's site (nibtracker.com), screenshots included, linked to your
 Nib Tracker account by the plugin key. Revoke the key on the Account page at any time. See Nib Tracker's
