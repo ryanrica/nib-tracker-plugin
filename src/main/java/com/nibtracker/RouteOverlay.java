@@ -5,10 +5,12 @@ import java.awt.Dimension;
 import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import javax.inject.Inject;
 import javax.inject.Singleton;
+import lombok.RequiredArgsConstructor;
 import net.runelite.api.MenuAction;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.client.game.ItemManager;
@@ -27,18 +29,18 @@ class RouteOverlay extends Overlay
 	/* The widest a compact line's text gets before it wraps. */
 	private static final int COMPACT_TEXT = 190;
 
-	/** What's shown: a heading with something on its right, the lines, and how many steps or stops of the total are done. */
+	private static final String ROUTE = "Nib Tracker route";
+
+	/** What's shown: a heading with something on its right, the steps, what comes after them, and how far along the player is (null once there). */
+	@RequiredArgsConstructor
 	private static final class Shown
 	{
-		String heading;
-		String right = "";
-		List<RouteSteps.Line> lines = Collections.emptyList();
-		String after = "";
-		boolean there;
-		int done;
-		int total;
-		String step = "";
-		BufferedImage icon;
+		final String heading;
+		final String right;
+		final List<RouteSteps.Line> lines;
+		final String after;
+		final RouteProgress progress;
+		final BufferedImage icon;
 	}
 
 	private final NibTrackerConfig config;
@@ -63,8 +65,8 @@ class RouteOverlay extends Overlay
 	/** What Clear on the box does. */
 	void onClear(Runnable clear)
 	{
-		removeMenuEntry(MenuAction.RUNELITE_OVERLAY, "Clear", "Nib Tracker route");
-		addMenuEntry(MenuAction.RUNELITE_OVERLAY, "Clear", "Nib Tracker route", e -> clear.run());
+		removeMenuEntry(MenuAction.RUNELITE_OVERLAY, "Clear", ROUTE);
+		addMenuEntry(MenuAction.RUNELITE_OVERLAY, "Clear", ROUTE, e -> clear.run());
 	}
 
 	/** What Next stop on the box does, while it shows a farm run. */
@@ -75,62 +77,31 @@ class RouteOverlay extends Overlay
 
 	private void offerNext(boolean on)
 	{
-		if (on != stops)
+		if (on && !stops)
 		{
-			stops = on;
-			if (on)
-			{
-				addMenuEntry(MenuAction.RUNELITE_OVERLAY, "Next stop", "Nib Tracker route", e -> next.run());
-			}
-			else
-			{
-				removeMenuEntry(MenuAction.RUNELITE_OVERLAY, "Next stop", "Nib Tracker route");
-			}
+			addMenuEntry(MenuAction.RUNELITE_OVERLAY, "Next stop", ROUTE, e -> next.run());
 		}
+		else if (!on && stops)
+		{
+			removeMenuEntry(MenuAction.RUNELITE_OVERLAY, "Next stop", ROUTE);
+		}
+		stops = on;
 	}
 
-	/** A farm run: the stop they're on, how many are done, what to do and what comes after. */
-	void run(String name, String stop, String count, List<RouteSteps.Line> lines, String after)
+	/** The way to a place, with how much is {@code left}, or a farm run's stop, with which one it is and what comes after. */
+	void show(RouteProgress at, String left, List<RouteSteps.Line> lines, String after)
 	{
-		offerNext(true);
-		RouteProgress p = RouteProgress.run(name, stop, count, lines);
-		Shown s = new Shown();
-		s.heading = stop;
-		s.right = p.total == 0 ? count : Math.min(p.done + 1, p.total) + " of " + p.total;
-		s.lines = lines;
-		s.after = after;
-		s.done = p.done;
-		s.total = p.total;
-		s.step = p.step;
-		s.icon = icon(stop, ItemID.UNIDENTIFIED_RANARR);
-		shown = s;
-	}
-
-	void show(String name, String left, List<RouteSteps.Line> lines)
-	{
-		offerNext(false);
-		RouteProgress p = RouteProgress.route(name, lines);
-		Shown s = new Shown();
-		s.heading = name;
-		s.right = left;
-		s.lines = lines;
-		s.done = p.done;
-		s.total = p.total;
-		s.step = p.step;
-		s.icon = icon(name, 0);
-		shown = s;
+		boolean run = at.run != null;
+		offerNext(run);
+		shown = new Shown(at.place, run ? Math.min(at.done + 1, at.total) + " of " + at.total : left, lines, after, at,
+			icon(at.place, run ? ItemID.UNIDENTIFIED_RANARR : 0));
 	}
 
 	/** In place of the steps once the player is there: green, so it doesn't pass unseen. */
 	void there(String text, String next)
 	{
 		offerNext(false);
-		Shown s = new Shown();
-		s.heading = text;
-		s.after = next == null ? "" : next;
-		s.there = true;
-		s.icon = icon;
-		shown = s;
+		shown = new Shown(text, "", Collections.emptyList(), next == null ? "" : next, null, icon);
 	}
 
 	void hide()
@@ -161,38 +132,30 @@ class RouteOverlay extends Overlay
 		}
 		int size = config.overlaySize().px;
 		g.setFont(GameBox.font(size));
-		return s.there ? there(g, s, size) : config.overlayStyle() == NibTrackerConfig.OverlayStyle.COMPACT ? compact(g, s, size) : detailed(g, s, size);
-	}
-
-	private static Dimension there(Graphics2D g, Shown s, int size)
-	{
-		FontMetrics fm = g.getFontMetrics();
-		int x = GameBox.textX(size), line = fm.getAscent() + 4, base = (GameBox.row(size) + fm.getAscent()) / 2 - 1;
-		int w = x + Math.max(fm.stringWidth(s.heading), fm.stringWidth(s.after)) + GameBox.PAD;
-		int h = GameBox.row(size) + (s.after.isEmpty() ? 0 : line);
-		GameBox.box(g, 0, 0, w, h);
-		picture(g, s, size);
-		GameBox.text(g, s.heading, x, base, Look.GOOD);
-		if (!s.after.isEmpty())
+		if (s.progress == null)
 		{
-			GameBox.text(g, s.after, x, base + line, GameBox.MUTED);
+			return small(g, s, size, s.after.isEmpty() ? Collections.singletonList(s.heading) : Arrays.asList(s.heading, s.after), Look.GOOD, GameBox.MUTED);
 		}
-		return new Dimension(w, h);
+		if (config.overlayStyle() == NibTrackerConfig.OverlayStyle.DETAILED)
+		{
+			return detailed(g, s, size);
+		}
+		String step = s.progress.step.isEmpty() ? s.heading : s.progress.step;
+		return small(g, s, size, GameBox.wrap(g.getFontMetrics(), step, COMPACT_TEXT), Look.FLAME, Look.FLAME);
 	}
 
-	/** The step to do now on one line (more when it's long), with how far it is or which stop it's for on its right. */
-	private static Dimension compact(Graphics2D g, Shown s, int size)
+	/** Compact: a line of text, or more when it's long, with how far it is or which stop it's for on its right. */
+	private static Dimension small(Graphics2D g, Shown s, int size, List<String> text, Color first, Color rest)
 	{
 		FontMetrics fm = g.getFontMetrics();
-		List<String> step = GameBox.wrap(fm, s.step.isEmpty() ? s.heading : s.step, COMPACT_TEXT);
 		int x = GameBox.textX(size), line = fm.getAscent() + 4, base = (GameBox.row(size) + fm.getAscent()) / 2 - 1;
-		int text = step.stream().mapToInt(fm::stringWidth).max().orElse(0), right = fm.stringWidth(s.right);
-		int w = x + text + 10 + right + GameBox.PAD, h = GameBox.row(size) + (step.size() - 1) * line;
+		int right = fm.stringWidth(s.right), widest = text.stream().mapToInt(fm::stringWidth).max().orElse(0);
+		int w = x + widest + (right == 0 ? 0 : 10 + right) + GameBox.PAD, h = GameBox.row(size) + (text.size() - 1) * line;
 		GameBox.box(g, 0, 0, w, h);
 		picture(g, s, size);
-		for (int i = 0; i < step.size(); i++)
+		for (int i = 0; i < text.size(); i++)
 		{
-			GameBox.text(g, step.get(i), x, base + i * line, Look.FLAME);
+			GameBox.text(g, text.get(i), x, base + i * line, i == 0 ? first : rest);
 		}
 		GameBox.text(g, s.right, w - GameBox.PAD - right, base, GameBox.MUTED);
 		return new Dimension(w, h);
@@ -208,16 +171,16 @@ class RouteOverlay extends Overlay
 		int w = GameBox.width(size), x = GameBox.textX(size), room = w - x - GameBox.PAD, line = fm.getAscent() + 4;
 		boolean all = s.lines.stream().noneMatch(l -> RouteProgress.numbered(l.text));
 		// First how tall it is, for the box behind it, then the drawing itself.
-		int h = lines(null, fm, s, all, x, room, line, w) + (s.total > 1 ? 14 : 8);
+		int h = lines(null, fm, s, all, x, room, line, w) + (s.progress.total > 1 ? 14 : 8);
 		GameBox.box(g, 0, 0, w, h);
 		picture(g, s, size);
 		int right = fm.stringWidth(s.right);
 		GameBox.text(g, GameBox.fit(fm, s.heading, room - right - 6), x, 6 + fm.getAscent(), Look.FG);
 		GameBox.text(g, s.right, w - GameBox.PAD - right, 6 + fm.getAscent(), GameBox.MUTED);
 		lines(g, fm, s, all, x, room, line, w);
-		if (s.total > 1)
+		if (s.progress.total > 1)
 		{
-			GameBox.pieces(g, x, h - 9, room, s.done, s.total);
+			GameBox.pieces(g, x, h - 9, room, s.progress);
 		}
 		return new Dimension(w, h);
 	}

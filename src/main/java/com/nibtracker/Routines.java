@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Daily tasks and farm timers from the server's settings (dailies, farm), and the time maths for showing them. The
@@ -161,6 +162,16 @@ final class Routines
 			this.name = name;
 			this.size = size;
 			this.tiles = new Tile[size * size];
+		}
+
+		long total()
+		{
+			return Arrays.stream(tiles).filter(Objects::nonNull).count();
+		}
+
+		long done()
+		{
+			return Arrays.stream(tiles).filter(t -> t != null && t.done).count();
 		}
 	}
 

@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 
 /**
  * The order of "Working on": the goal you last got further with comes first. One kill moves several XP goals at once, so XP
@@ -15,16 +16,12 @@ import java.util.Set;
 final class LatestFirst
 {
 	/** What a goal is measured by, and how many seconds older that makes it count. */
+	@RequiredArgsConstructor
 	enum Kind
 	{
 		STEP(0), XP(600), HITPOINTS(660);
 
 		private final int older;
-
-		Kind(int older)
-		{
-			this.older = older;
-		}
 	}
 
 	private static final int KEPT = 40;
@@ -34,17 +31,13 @@ final class LatestFirst
 	/* When each main goal last moved (epoch seconds), and how far each goal and part was when last looked at. */
 	private final Map<String, Long> moved = new HashMap<>();
 	private final Map<String, String> seen = new HashMap<>();
-	private List<String> savedOrder = new ArrayList<>();
+	private List<String> savedOrder;
 	private long savedAt;
 	private boolean changed;
 
-	/** Starts again from what {@link #save} gave for this character. */
-	void load(String saved)
+	/** Goes on from what {@link #save} gave for this character. */
+	LatestFirst(String saved)
 	{
-		moved.clear();
-		seen.clear();
-		savedAt = 0;
-		changed = false;
 		for (String line : saved == null ? new String[0] : saved.split("\n"))
 		{
 			int tab = line.indexOf('\t');

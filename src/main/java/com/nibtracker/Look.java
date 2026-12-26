@@ -19,11 +19,13 @@ import java.awt.geom.Arc2D;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.Line2D;
 import java.awt.geom.Path2D;
+import java.awt.geom.Rectangle2D;
 import java.awt.geom.RoundRectangle2D;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.ToDoubleFunction;
 import net.runelite.client.ui.FontManager;
 
 /** Nib Tracker's look, Lava on RuneLite's own grey: the colours, the font, and what the panel and the game screen's boxes draw with them. */
@@ -45,7 +47,7 @@ final class Look
 	static final Color WELL = new Color(0x121212);
 	static final Color WASH = new Color(0x47301F);
 	static final Color ON_ACCENT = new Color(0x1A0B02);
-	private static final Color LEFT = new Color(0x434343);
+	static final Color LEFT = new Color(0x434343);
 	private static final Color GLOW = new Color(255, 122, 31, 96);
 	private static final Color GLOW_OUT = new Color(255, 122, 31, 0);
 	private static final float[] BAR_STOPS = {0, .6f, 1};
@@ -110,31 +112,45 @@ final class Look
 	/** Cut to fit a width, ending "…" when it's cut. */
 	static String cut(Font font, String text, double width)
 	{
-		if (width(font, text) <= width)
+		return cut(t -> width(font, t), text, width, "…");
+	}
+
+	static String cut(ToDoubleFunction<String> measure, String text, double width, String end)
+	{
+		if (measure.applyAsDouble(text) <= width)
 		{
 			return text;
 		}
 		String t = text;
-		while (t.length() > 1 && width(font, t + "…") > width)
+		while (t.length() > 1 && measure.applyAsDouble(t + end) > width)
 		{
 			t = t.substring(0, t.length() - 1);
 		}
-		return t.trim() + "…";
+		return t.trim() + end;
 	}
 
 	/** Words onto lines, a word longer than a line broken; past {@code max} lines (0: no limit) the last ends "…". */
 	static List<String> wrap(Font font, String text, double width, int max)
 	{
-		List<String> out = new ArrayList<>();
-		if (text.isEmpty())
+		List<String> out = wrap(t -> width(font, t), text, width);
+		if (max == 0 || out.size() <= max)
 		{
 			return out;
 		}
+		String rest = String.join(" ", out.subList(max - 1, out.size()));
+		out.subList(max - 1, out.size()).clear();
+		out.add(cut(font, rest, width));
+		return out;
+	}
+
+	static List<String> wrap(ToDoubleFunction<String> measure, String text, double width)
+	{
+		List<String> out = new ArrayList<>();
 		String line = "";
 		for (String word : text.split(" "))
 		{
 			String tried = line.isEmpty() ? word : line + " " + word;
-			if (width(font, tried) <= width)
+			if (measure.applyAsDouble(tried) <= width)
 			{
 				line = tried;
 				continue;
@@ -144,10 +160,10 @@ final class Look
 				out.add(line);
 			}
 			line = word;
-			while (width(font, line) > width && line.length() > 1)
+			while (measure.applyAsDouble(line) > width && line.length() > 1)
 			{
 				int n = line.length() - 1;
-				while (n > 1 && width(font, line.substring(0, n)) > width)
+				while (n > 1 && measure.applyAsDouble(line.substring(0, n)) > width)
 				{
 					n--;
 				}
@@ -158,12 +174,6 @@ final class Look
 		if (!line.isEmpty())
 		{
 			out.add(line);
-		}
-		if (max > 0 && out.size() > max)
-		{
-			String rest = String.join(" ", out.subList(max - 1, out.size()));
-			out = new ArrayList<>(out.subList(0, max - 1));
-			out.add(cut(font, rest, width));
 		}
 		return out;
 	}
@@ -216,14 +226,15 @@ final class Look
 		}
 	}
 
-	/** One piece a step or a stop: {@code done} of them behind you, the one you're on, the rest to come. */
-	static void pieces(Graphics2D g, double x, double y, double w, int done, int total)
+	/** One piece a step or a stop: the ones behind you, the one you're on, and the rest in {@code left}. */
+	static void pieces(Graphics2D g, double x, double y, double w, double h, double arc, Color left, RouteProgress at)
 	{
-		double gap = total > 20 ? 1 : 3, each = (w - gap * (total - 1)) / total;
-		for (int i = 0; i < total; i++)
+		double gap = at.total > 20 ? 1 : 3, each = (w - gap * (at.total - 1)) / at.total;
+		for (int i = 0; i < at.total; i++)
 		{
-			g.setColor(i < done ? GOOD : i == done ? FLAME : LEFT);
-			g.fill(new RoundRectangle2D.Double(x + i * (each + gap), y, each, 4, 4, 4));
+			g.setColor(i < at.done ? GOOD : i == at.done ? FLAME : left);
+			double from = x + i * (each + gap);
+			g.fill(arc == 0 ? new Rectangle2D.Double(from, y, each, h) : new RoundRectangle2D.Double(from, y, each, h, arc, arc));
 		}
 	}
 

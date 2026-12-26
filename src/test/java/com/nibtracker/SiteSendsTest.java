@@ -579,7 +579,7 @@ public class SiteSendsTest
 	{
 		SiteSends.Send s = SiteSends.parse(json(reply("{\"kind\":\"route\",\"id\":\"x\",\"data\":{\"name\":\"<html><img=1>Vor<kath\",\"x\":1,\"y\":1,\"p\":0}}"))).get(0);
 		assertEquals("Vorkath", s.name);
-		assertNull(s.cells);
+		assertTrue(s.cells.isEmpty());
 	}
 
 	@Test

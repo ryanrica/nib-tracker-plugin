@@ -12,6 +12,7 @@ import java.util.function.IntPredicate;
 import java.util.stream.Collectors;
 import javax.inject.Inject;
 import javax.inject.Singleton;
+import lombok.RequiredArgsConstructor;
 import net.runelite.api.Client;
 import net.runelite.api.ItemContainer;
 import net.runelite.api.ScriptID;
@@ -38,6 +39,7 @@ import net.runelite.client.util.Text;
  * Client thread only.
  */
 @Singleton
+@RequiredArgsConstructor(onConstructor_ = @Inject)
 class SentSetup
 {
 	/* After a tab's name when the player has one of that name. */
@@ -46,18 +48,12 @@ class SentSetup
 	private static final int WEAPON_CELL = 16;
 
 	/** One tab of a whole bank: its cells in order, eight to a row, 0 where one is empty. */
+	@RequiredArgsConstructor
 	static final class Tab
 	{
 		final String name;
 		final int icon;
 		final int[] cells;
-
-		Tab(String name, int icon, int[] cells)
-		{
-			this.name = name;
-			this.icon = icon;
-			this.cells = cells;
-		}
 	}
 
 	private final Client client;
@@ -78,20 +74,6 @@ class SentSetup
 	/* Replaced tabs, taken away as the bank closes for the same reason. */
 	private final Set<String> dropped = new LinkedHashSet<>();
 	private final Set<String> registered = new LinkedHashSet<>();
-
-	@Inject
-	SentSetup(Client client, ItemManager itemManager, BankTagsService bankTags, TagManager tagManager, LayoutManager layoutManager,
-		PluginManager pluginManager, ConfigManager configManager, NibTrackerConfig config)
-	{
-		this.client = client;
-		this.itemManager = itemManager;
-		this.bankTags = bankTags;
-		this.tagManager = tagManager;
-		this.layoutManager = layoutManager;
-		this.pluginManager = pluginManager;
-		this.configManager = configManager;
-		this.config = config;
-	}
 
 	/** Looks after the tabs from other days too. */
 	void start()
@@ -328,8 +310,12 @@ class SentSetup
 		{
 			return false;
 		}
-		List<Integer> wanted = Arrays.stream(layout.getLayout()).filter(i -> i > 0).boxed().collect(Collectors.toList());
-		return standsIn(itemManager.canonicalize(itemId), wanted, i -> ItemVariationMapping.getVariations(ItemVariationMapping.map(i)), bank::contains);
+		return standsIn(itemManager.canonicalize(itemId), items(layout), i -> ItemVariationMapping.getVariations(ItemVariationMapping.map(i)), bank::contains);
+	}
+
+	private static Set<Integer> items(Layout layout)
+	{
+		return Arrays.stream(layout.getLayout()).filter(i -> i > 0).boxed().collect(Collectors.toCollection(LinkedHashSet::new));
 	}
 
 	void registerVersions(String tab)
@@ -346,7 +332,7 @@ class SentSetup
 	void save(Layout layout, int icon)
 	{
 		String tag = layout.getTag();
-		Set<Integer> items = Arrays.stream(layout.getLayout()).filter(i -> i > 0).boxed().collect(Collectors.toCollection(LinkedHashSet::new));
+		Set<Integer> items = items(layout);
 		tagManager.getItemsForTag(tag).stream().filter(i -> !items.contains(i)).forEach(i -> tagManager.removeTag(i, tag));
 		items.forEach(i -> tagManager.addTag(i, tag, false));
 		layoutManager.saveLayout(layout);

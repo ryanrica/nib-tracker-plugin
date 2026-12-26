@@ -5,6 +5,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.stream.IntStream;
+import lombok.RequiredArgsConstructor;
 import net.runelite.api.coords.WorldPoint;
 
 /**
@@ -16,6 +17,7 @@ import net.runelite.api.coords.WorldPoint;
 class SentRun
 {
 	/** One stop: where it is, the teleport there (null on foot), what to do, and its patches as {region, kind}. */
+	@RequiredArgsConstructor
 	static final class Stop
 	{
 		final String name;
@@ -26,25 +28,12 @@ class SentRun
 		final List<String[]> patches;
 		/* Which part of the run it's on, such as "Tree run" after a herb run; null when the run is all one. */
 		final String part;
-
-		Stop(String name, WorldPoint place, RouteSteps.Way way, List<String> jobs, List<String[]> patches, String part)
-		{
-			this.name = name;
-			this.place = place;
-			this.way = way;
-			this.jobs = Collections.unmodifiableList(jobs);
-			this.patches = Collections.unmodifiableList(patches);
-			this.part = part;
-		}
 	}
 
 	/* Tiles from a stop's first patch that count as being there. */
 	private static final int HERE = 10;
-	/* Further in a tick than anyone runs, and how far that has to take them to have left: bird houses are done with a
-	   teleport between them. */
-	private static final int STEP = 4, AWAY = 150;
-	/* Tiles from where the next stop's teleport lands that count as having used it. */
-	private static final int LANDED = 20;
+	/* How far a teleport has to take them to have left: bird houses are done with one between them. */
+	private static final int AWAY = 150;
 	/* Ticks: how long to have been there for leaving to count, how long a finished stop stays, and longer when there is a
 	   gardener to pay. */
 	private static final int STAYED = 5, SETTLE = 3, PAYING = 25;
@@ -74,7 +63,7 @@ class SentRun
 	{
 		this.id = id;
 		this.name = name;
-		this.stops = Collections.unmodifiableList(stops);
+		this.stops = stops;
 		state = new char[stops.size()];
 		Arrays.fill(state, TO_DO);
 		go(0);
@@ -159,7 +148,7 @@ class SentRun
 	private void go(int to)
 	{
 		String part = at < 0 || to < 0 ? null : stops.get(at).part, next = to < 0 ? null : stops.get(to).part;
-		if (part != null && next != null && !part.equals(next) && IntStream.range(0, state.length).noneMatch(i -> !over(i) && part.equals(stops.get(i).part)))
+		if (part != null && next != null && !part.equals(next) && on(part).allMatch(this::over))
 		{
 			partDone = part + " done. Next: " + next + ", " + stops.get(to).name + ".";
 		}
@@ -256,13 +245,9 @@ class SentRun
 
 	private boolean away(WorldPoint me, WorldPoint was)
 	{
-		if (was == null || me.distanceTo(was) <= STEP)
-		{
-			return false;
-		}
 		int n = next(at);
 		RouteSteps.Way way = n < 0 ? null : stops.get(n).way;
-		return me.distanceTo2D(stop().place) > AWAY || way != null && me.distanceTo(way.land) <= LANDED;
+		return RouteSteps.jumped(was, me) && (me.distanceTo2D(stop().place) > AWAY || way != null && way.landed(me));
 	}
 
 	/* What RuneLite knows of a stop's patches that changes when the player does something with them, and not by growing. */
@@ -339,33 +324,25 @@ class SentRun
 	/** How far the run is, as "2 of 6 done". */
 	String count()
 	{
-		return count(null);
+		return done(null) + " of " + stops.size() + " done";
 	}
 
-	/** What to call the part of the run this stop is on, or the run itself when it's all one. */
-	String title()
+	/** How far the part of the run this stop is on is, or the run itself when it's all one. */
+	RouteProgress progress(List<RouteSteps.Line> lines)
 	{
-		return stop().part == null ? name : stop().part;
+		String part = stop().part;
+		return new RouteProgress(part == null ? name : part, stop().name, RouteProgress.step(lines), done(part), (int) on(part).count());
 	}
 
-	/** How far that part is. */
-	String partCount()
+	private int done(String part)
 	{
-		return count(stop().part);
+		return (int) on(part).filter(i -> state[i] == DONE).count();
 	}
 
-	private String count(String part)
+	/* The stops on a part of the run, or all of them for null. */
+	private IntStream on(String part)
 	{
-		int all = 0, done = 0;
-		for (int i = 0; i < state.length; i++)
-		{
-			if (part == null || part.equals(stops.get(i).part))
-			{
-				all++;
-				done += state[i] == DONE ? 1 : 0;
-			}
-		}
-		return done + " of " + all + " done";
+		return IntStream.range(0, state.length).filter(i -> part == null || part.equals(stops.get(i).part));
 	}
 
 	/** "Herb run done. Next: Tree run, Lumbridge.", once when a part of the run is finished; null the rest of the time. */

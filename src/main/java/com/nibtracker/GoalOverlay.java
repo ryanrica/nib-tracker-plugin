@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import javax.inject.Inject;
 import javax.inject.Singleton;
+import lombok.RequiredArgsConstructor;
 import net.runelite.api.Client;
 import net.runelite.api.Point;
 import net.runelite.client.ui.overlay.Overlay;
@@ -77,16 +78,11 @@ class GoalOverlay extends Overlay
 	}
 
 	/** Entries drawn together, under a title when they're a favourites list. */
+	@RequiredArgsConstructor
 	private static final class Box
 	{
 		final String heading;
 		final List<Entry> entries;
-
-		Box(String heading, List<Entry> entries)
-		{
-			this.heading = heading;
-			this.entries = entries;
-		}
 	}
 
 	private static final String STAR = "★ ";

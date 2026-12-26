@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 
 /**
  * The player's patches as the farm runs they're done in: herbs with the allotments and flowers beside them, trees, bird
@@ -14,6 +15,7 @@ import java.util.stream.Collectors;
  */
 final class PatchGroups
 {
+	@RequiredArgsConstructor
 	static final class Group
 	{
 		final String key;
@@ -26,12 +28,6 @@ final class PatchGroups
 		String wait = "";
 		int itemId;
 		private long soonest;
-
-		Group(String key, String name)
-		{
-			this.key = key;
-			this.name = name;
-		}
 	}
 
 	/* Always being filled or emptied, and on the way of every herb run: not a run of its own. */

@@ -175,15 +175,7 @@ final class HomePage
 
 	private JComponent bingo(GoalsPanel.Extras x)
 	{
-		int done = 0, total = 0;
-		if (!x.boards.isEmpty())
-		{
-			for (Routines.Tile t : x.boards.get(0).tiles)
-			{
-				total += t == null ? 0 : 1;
-				done += t != null && t.done ? 1 : 0;
-			}
-		}
+		long done = x.boards.isEmpty() ? 0 : x.boards.get(0).done(), total = x.boards.isEmpty() ? 0 : x.boards.get(0).total();
 		return tile(total == 0 ? "None" : done + "/" + total, total == 0 ? "bingo board" : "bingo tiles", total == 0 ? Look.MUTED : Look.FG,
 			total == 0 ? -1 : (double) done / total, set -> set.accept(new ImageIcon(GoalsPanel.chequerboard(22))), GoalsPanel.BINGO);
 	}
@@ -245,7 +237,7 @@ final class HomePage
 				}
 				if (at != null && at.total > 0)
 				{
-					Look.pieces(g, 10, 79, w - 20, at.done, at.total);
+					Look.pieces(g, 10, 79, w - 20, 4, 4, Look.LEFT, at);
 				}
 			}
 		};
@@ -259,14 +251,14 @@ final class HomePage
 			panel.placeIcon(place, PICTURE, head::picture);
 		}
 		card.add(head);
-		Press clear = Press.button("Clear", () -> panel.clearRoute());
+		Press clear = Press.button("Clear", panel.clearRoute);
 		clear.setToolTipText("Take it off your map and game screen");
 		if (sent.setup == null)
 		{
 			card.add(padded(clear));
 			return card;
 		}
-		Press bank = Press.main("Show in bank", () -> panel.openSetup());
+		Press bank = Press.main("Show in bank", panel.openSetup);
 		bank.setToolTipText(sent.setup + ": in your bank now, or the next time you open it");
 		card.add(padded(beside(bank, clear, 58)));
 		return card;
@@ -293,28 +285,29 @@ final class HomePage
 
 	private JComponent summary(String title, String sub, int item, Runnable open)
 	{
-		GoalsPanel.Card c = new GoalsPanel.Card();
-		c.icon = panel.cropIcon(item);
-		c.iconSize = 28;
-		c.title = title;
-		c.sub = sub;
+		GoalsPanel.Card c = card(item, 28, title, sub, open);
 		c.subColour = Look.FG_2;
-		c.chevron = Look.Mark.NEXT;
-		c.click = open;
 		c.bare = true;
 		return panel.card(c);
+	}
+
+	private GoalsPanel.Card card(int item, int size, String title, String sub, Runnable open)
+	{
+		GoalsPanel.Card c = new GoalsPanel.Card();
+		c.icon = panel.cropIcon(item);
+		c.iconSize = size;
+		c.title = title;
+		c.sub = sub;
+		c.chevron = Look.Mark.NEXT;
+		c.click = open;
+		return c;
 	}
 
 	/* ---- rows */
 
 	private JComponent runRow(PatchGroups.Group g)
 	{
-		GoalsPanel.Card c = new GoalsPanel.Card();
-		c.icon = panel.cropIcon(g.itemId);
-		c.iconSize = 20;
-		c.title = g.name;
-		c.chevron = Look.Mark.NEXT;
-		c.click = () -> panel.openRun(g.key, g.name);
+		GoalsPanel.Card c = card(g.itemId, 20, g.name, "", () -> panel.openRun(g.key, g.name));
 		if (g.ready > 0)
 		{
 			c.sub = g.ready + " ready";
@@ -338,23 +331,17 @@ final class HomePage
 	{
 		if (sent.setup != null && !route)
 		{
-			out.add(bankRow(sent.setup, "Show this setup in your bank", () -> panel.openSetup()));
+			out.add(bankRow(sent.setup, "Show this setup in your bank", panel.openSetup));
 		}
 		if (sent.bank != null)
 		{
-			out.add(bankRow("Your bank layout", "Show " + sent.bank, () -> panel.openBank()));
+			out.add(bankRow("Your bank layout", "Show " + sent.bank, panel.openBank));
 		}
 	}
 
 	private JComponent bankRow(String title, String sub, Runnable open)
 	{
-		GoalsPanel.Card c = new GoalsPanel.Card();
-		c.icon = panel.cropIcon(ItemID.BANK_FILLER);
-		c.iconSize = 20;
-		c.title = title;
-		c.sub = sub;
-		c.chevron = Look.Mark.NEXT;
-		c.click = open;
+		GoalsPanel.Card c = card(ItemID.BANK_FILLER, 20, title, sub, open);
 		c.tooltip = "In your bank now, or the next time you open it";
 		return panel.card(c);
 	}
@@ -381,8 +368,7 @@ final class HomePage
 
 	private static JComponent across(JComponent a, JComponent b)
 	{
-		JPanel p = new JPanel(new GridLayout(1, 2, 4, 0));
-		p.setOpaque(false);
+		JPanel p = GoalsPanel.clear(new GridLayout(1, 2, 4, 0));
 		p.add(a);
 		p.add(b);
 		return p;
@@ -391,8 +377,7 @@ final class HomePage
 	/** Two buttons: the main one takes the room the other leaves. */
 	private static JComponent beside(JComponent main, JComponent other, int width)
 	{
-		JPanel p = new JPanel(new BorderLayout(6, 0));
-		p.setOpaque(false);
+		JPanel p = GoalsPanel.clear(new BorderLayout(6, 0));
 		other.setPreferredSize(new Dimension(width, main.getPreferredSize().height));
 		p.add(main, BorderLayout.CENTER);
 		p.add(other, BorderLayout.EAST);
@@ -401,8 +386,7 @@ final class HomePage
 
 	private static JComponent padded(JComponent c)
 	{
-		JPanel p = new JPanel(new BorderLayout());
-		p.setOpaque(false);
+		JPanel p = GoalsPanel.clear(new BorderLayout());
 		p.setBorder(new EmptyBorder(0, 10, 0, 10));
 		p.add(c);
 		return p;

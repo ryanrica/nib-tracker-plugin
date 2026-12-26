@@ -208,14 +208,6 @@ class GoalTracker
 		announced.clear();
 		this.sink = sink;
 		this.panel = panel;
-		panel.onPin(this::togglePin);
-		panel.onFavourite(this::toggleFavourite);
-		panel.onDailyDone(this::dailyDone);
-		panel.onRegion(this::toggleRegion);
-		panel.onRegionsSet(this::setHiddenRegions);
-		panel.onFavouritesSet(this::setFavourites);
-		panel.onOverviewOrder(this::setOverviewOrder);
-		panel.onHideTip(() -> configManager.setConfiguration(NibTrackerConfig.GROUP, NibTrackerConfig.OVERVIEW_TIP_HIDDEN, true));
 		if (predictor == null)
 		{
 			predictor = PatchPredictor.load(gson); // the tables in the jar, read once and off the client thread
@@ -257,6 +249,13 @@ class GoalTracker
 	void setOverviewOrder(List<String> order)
 	{
 		configManager.setConfiguration(NibTrackerConfig.GROUP, NibTrackerConfig.OVERVIEW_ORDER, String.join(",", order));
+		dirty = true;
+	}
+
+	/** Swing thread. Puts the tip on moving sections away for good. */
+	void hideOverviewTip()
+	{
+		configManager.setConfiguration(NibTrackerConfig.GROUP, NibTrackerConfig.OVERVIEW_TIP_HIDDEN, true);
 		dirty = true;
 	}
 
@@ -485,9 +484,8 @@ class GoalTracker
 	{
 		if (latest == null)
 		{
-			latest = new LatestFirst();
+			latest = new LatestFirst(configManager.getRSProfileConfiguration(NibTrackerConfig.GROUP, LATEST_KEY));
 			settled = now + SETTLE;
-			latest.load(configManager.getRSProfileConfiguration(NibTrackerConfig.GROUP, LATEST_KEY));
 		}
 		for (GoalsPanel.Row r : rows)
 		{
@@ -600,8 +598,6 @@ class GoalTracker
 		}
 		x.dailiesOn = config.dailiesPanel();
 		x.farmOn = config.farmingPanel();
-		x.dailiesPinned = pins.contains(DAILIES);
-		x.farmPinned = pins.contains(FARMING);
 		x.pins.addAll(pins);
 		x.favourites.putAll(Favourites.parse(config.favourites()));
 		// Spirit trees are shown on their own, never as farm timers.
@@ -635,7 +631,7 @@ class GoalTracker
 			x.dailies.add(new GoalsPanel.DailyView(d.id, d.label, status(d, at, now), d.how, isDue, DailySignals.icon(d)));
 		}
 		// On screen only while something is due: done for the day, it goes away by itself.
-		if (x.dailiesPinned && !dueNow.isEmpty())
+		if (pins.contains(DAILIES) && !dueNow.isEmpty())
 		{
 			StringBuilder tip = new StringBuilder("Daily tasks due");
 			for (Routines.Daily d : dueNow)
@@ -684,7 +680,7 @@ class GoalTracker
 				{
 					next = p;
 				}
-				GoalsPanel.PatchView v = new GoalsPanel.PatchView(p.region, FarmRows.title(p), p.type,
+				GoalsPanel.PatchView v = new GoalsPanel.PatchView(p.region, FarmRows.title(p),
 					FarmRows.status(p, now), p.travel, p.travelHow, isReady, p.itemId);
 				v.id = p.id();
 				v.name = p.name;
@@ -720,7 +716,7 @@ class GoalTracker
 		}
 		x.patches.sort(Comparator.comparing((GoalsPanel.PatchView v) -> !v.ready).thenComparing(v -> v.status.length()).thenComparing(v -> v.status));
 		// The old whole-farming pin shows only while something is growing or ready, as it did before patches had states.
-		if (x.farmPinned && !x.regions.isEmpty() && anyGrowing)
+		if (pins.contains(FARMING) && !x.regions.isEmpty() && anyGrowing)
 		{
 			StringBuilder tip = new StringBuilder(readyNow.isEmpty() ? "Farming" : "Ready to harvest");
 			for (Routines.Patch p : readyNow)
@@ -1677,7 +1673,7 @@ class GoalTracker
 			key.append('|').append(r.title).append(r.detail).append(r.hint).append(Math.round(r.progress * 1000)).append(r.done)
 				.append(r.parent).append(r.partsDone).append('/').append(r.partsTotal).append(r.pinned);
 		}
-		key.append('|').append(extras.dailiesOn).append(extras.farmOn).append(extras.dailiesPinned).append(extras.farmPinned)
+		key.append('|').append(extras.dailiesOn).append(extras.farmOn)
 			.append(extras.hiddenRegions).append(extras.allRegions).append(extras.pins).append(extras.favourites);
 		key.append(extras.latest);
 		for (GoalsPanel.DailyView d : extras.dailies)

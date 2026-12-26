@@ -7,6 +7,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.regex.Pattern;
 import lombok.EqualsAndHashCode;
+import lombok.RequiredArgsConstructor;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.util.Text;
 
@@ -18,6 +19,7 @@ import net.runelite.client.util.Text;
 class RouteClick
 {
 	/** What there is to do once the route is walked, and whom to look for to know the player is there. */
+	@RequiredArgsConstructor
 	static final class End
 	{
 		static final End NONE = new End(Collections.emptyList(), Collections.emptyList());
@@ -25,12 +27,6 @@ class RouteClick
 		final List<RouteClick> clicks;
 		/* The boss by its name in the game, or none when it only comes out later (a raid, a wave fight). */
 		final List<String> bosses;
-
-		End(List<RouteClick> clicks, List<String> bosses)
-		{
-			this.clicks = Collections.unmodifiableList(clicks);
-			this.bosses = Collections.unmodifiableList(bosses);
-		}
 	}
 
 	/* The options that lead somewhere, for an entrance the website has no name for. */
@@ -64,7 +60,8 @@ class RouteClick
 		return (named ? 2 : 0) + (does ? 1 : 0);
 	}
 
-	private static String plain(String s)
+	/** A name or an option without the game's colours, spaces and capitals. */
+	static String plain(String s)
 	{
 		return Text.removeTags(s).replace('\u00a0', ' ').trim().toLowerCase(Locale.ROOT);
 	}

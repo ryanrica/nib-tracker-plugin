@@ -14,6 +14,7 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.GridLayout;
 import java.awt.Insets;
+import java.awt.LayoutManager;
 import java.awt.Point;
 import java.awt.RenderingHints;
 import java.awt.geom.Path2D;
@@ -37,11 +38,13 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.Icon;
@@ -59,6 +62,8 @@ import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.border.Border;
 import javax.swing.border.EmptyBorder;
+import lombok.AllArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import net.runelite.api.Skill;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.client.game.ItemManager;
@@ -77,6 +82,7 @@ import net.runelite.http.api.item.ItemPrice;
 class GoalsPanel extends PluginPanel
 {
 	/** One goal to show. progress is 0..1, or -1 for a yes/no goal. */
+	@RequiredArgsConstructor
 	static final class Row
 	{
 		final String id;
@@ -107,23 +113,6 @@ class GoalsPanel extends PluginPanel
 		/* A one-line description (a combat achievement's task) and how to get there, for the game screen's hover text. */
 		String info = "";
 		String travel = "";
-
-		Row(String id, String category, String title, String detail, String hint, double progress, boolean done, int points,
-			Skill skill, String item, int fallbackItem, String link)
-		{
-			this.id = id;
-			this.category = category;
-			this.title = title;
-			this.detail = detail;
-			this.hint = hint;
-			this.progress = progress;
-			this.done = done;
-			this.points = points;
-			this.skill = skill;
-			this.item = item;
-			this.fallbackItem = fallbackItem;
-			this.link = link;
-		}
 	}
 
 	/**
@@ -132,7 +121,7 @@ class GoalsPanel extends PluginPanel
 	 */
 	static final class Card
 	{
-		/* Its favourite id and the tab that favourite is saved under (null: no ★), and its game-screen pin (null: no ▣). */
+		/* Its favourite id and the page that favourite is saved under (null: no ★), and its game-screen pin (null: no ▣). */
 		String id = "";
 		String favTab;
 		String pinId;
@@ -179,7 +168,7 @@ class GoalsPanel extends PluginPanel
 	private static final String QUESTS_DIARIES = "Quests & diaries";
 	private static final List<String> QUESTS_DIARIES_PARTS = Arrays.asList("Quests", "Achievement diaries");
 	private static final List<String> KINDS = Arrays.asList(ALL, STARRED, "Skills", QUESTS_DIARIES, "Bosses", "Collection log", "Combat achievements");
-	/* The Farming tab's group chips, in order, before its kind chips (Favourites is drawn with a ★ in front). */
+	/* The Farming page's group chips, in order, before its kind chips (Favourites is drawn with a ★ in front). */
 	private static final String ALL_PATCHES = "All patches";
 	private static final String FAVOURITES = "Favourites";
 	/* The favourites stop by stop, in the order of one run over every kind of patch. */
@@ -215,28 +204,19 @@ class GoalsPanel extends PluginPanel
 	private static final int GLYPHS = 30;
 	/* The text column beside a row's icon: less the row's padding, the icon and the gap after it; and a child row's. */
 	private static final int TEXT = ROOM - 20 - ICON - 9;
+	/* A crop's icon in a stop, and the text beside it. */
+	private static final int CROP = 16, CROP_TEXT = TEXT - CROP - 6;
 	private static final int CHILD_TEXT = ROOM - CHILD_INDENT - 10 - CHILD_ICON - 9;
 
 	private final ItemManager itemManager;
 	private final SkillIconManager skillIcons;
+	/* Saves what's clicked here: pins, favourites, hidden regions, ticked off tasks. */
+	private final GoalTracker goals;
 	private final Map<String, Icon> icons = new HashMap<>();
 	/* Sections folded away (Completed starts folded), and main goals showing their parts. */
 	private final Set<String> collapsed = new HashSet<>(Collections.singleton(COMPLETED));
 	private final Set<String> expanded = new HashSet<>();
-	/* Called with a goal's id when it's put on or taken off the game screen. */
-	private Consumer<String> onPin = id -> { };
-	/* Called with a row's home tab and its id when its ★ is clicked. */
-	private BiConsumer<String, String> onFavourite = (tab, id) -> { };
-	/* Called with a daily task's id when it's ticked off, and with a region when it's shown or hidden. */
-	private Consumer<String> onDailyDone = id -> { };
-	private Consumer<String> onRegion = region -> { };
-	/* Called by the Farming picker's Done: every hidden region at once, or a tab's favourites in order. */
-	private Consumer<Set<String>> onRegionsSet = hidden -> { };
-	private BiConsumer<String, List<String>> onFavouritesSet = (tab, ids) -> { };
-	/* Called with Overview's section order when a heading is dragged or moved. */
-	private Consumer<List<String>> onOverviewOrder = order -> { };
-	private Runnable onHideTip = () -> { };
-	/* Overview's headings by section, in list order, for working out where a dragged one is dropped; the heading marked
+	/* Favourites' headings by section, in list order, for working out where a dragged one is dropped; the heading marked
 	   as the drop target and its own border; and whether a release just ended a drag (so it doesn't fold the section). */
 	private final Map<String, JComponent> overviewHeaders = new LinkedHashMap<>();
 	private JComponent dropMark;
@@ -257,10 +237,8 @@ class GoalsPanel extends PluginPanel
 	private final JPanel top = new JPanel(new DynamicGridLayout(0, 1, 0, 4));
 	/* What was sent from the website, or null while that's switched off (see showSends). */
 	private SiteSends.Shown sent;
-	private Runnable onCheckSends = () -> { };
-	private Runnable onClearRoute = () -> { };
-	private Runnable onOpenSetup = () -> { };
-	private Runnable onOpenBank = () -> { };
+	/* What clicking does with what was sent (see onSends). */
+	Runnable checkSends, clearRoute, openSetup, openBank;
 	private final JPanel list = new JPanel(new DynamicGridLayout(0, 1, 0, 4));
 
 	private String lastTitle;
@@ -268,13 +246,14 @@ class GoalsPanel extends PluginPanel
 	private List<Row> lastRows = new ArrayList<>();
 	private Extras lastExtras = new Extras();
 
-	GoalsPanel(ItemManager itemManager, SkillIconManager skillIcons)
+	GoalsPanel(ItemManager itemManager, SkillIconManager skillIcons, GoalTracker goals)
 	{
 		this.itemManager = itemManager;
 		this.skillIcons = skillIcons;
+		this.goals = goals;
 		setBorder(new EmptyBorder(6, SIDE, 12, SIDE));
 		setLayout(new BorderLayout(0, 4));
-		// The scrollbar always shows, so the panel keeps its width when a tab is short enough not to need it (it
+		// The scrollbar always shows, so the panel keeps its width when a page is short enough not to need it (it
 		// appearing and going made everything shift sideways when switching between pages).
 		JScrollPane scroll = getScrollPane();
 		if (scroll != null)
@@ -388,15 +367,28 @@ class GoalsPanel extends PluginPanel
 			};
 			name.setToolTipText(back ? "Back" : null);
 			add(name, BorderLayout.CENTER);
-			JPanel marks = new JPanel(new GridLayout(1, 0));
-			marks.setOpaque(false);
+			JPanel marks = clear(new GridLayout(1, 0));
 			if (sent != null)
 			{
-				marks.add(markButton(Look.Mark.SYNC, "Look for a place, farm run or gear setup you just sent", () -> onCheckSends.run()));
+				marks.add(markButton(Look.Mark.SYNC, "Look for a place, farm run or gear setup you just sent", checkSends));
 			}
 			marks.add(markButton(Look.Mark.SITE, "Open Nib Tracker", () -> LinkBrowser.browse(NibTrackerApi.SITE)));
 			add(marks, BorderLayout.EAST);
 		}
+	}
+
+	/** The ones a row or page is about, in the same order. */
+	private static <T> List<T> only(List<T> all, Predicate<T> which)
+	{
+		return all.stream().filter(which).collect(Collectors.toList());
+	}
+
+	/** A panel that lets what's behind it show. */
+	static JPanel clear(LayoutManager layout)
+	{
+		JPanel p = new JPanel(layout);
+		p.setOpaque(false);
+		return p;
 	}
 
 	private static JComponent markButton(Look.Mark mark, String tip, Runnable run)
@@ -416,10 +408,10 @@ class GoalsPanel extends PluginPanel
 
 	void onSends(Runnable check, Runnable clearRoute, Runnable openSetup, Runnable openBank)
 	{
-		onCheckSends = check;
-		onClearRoute = clearRoute;
-		onOpenSetup = openSetup;
-		onOpenBank = openBank;
+		checkSends = check;
+		this.clearRoute = clearRoute;
+		this.openSetup = openSetup;
+		this.openBank = openBank;
 	}
 
 	/** What the player sent from the website and how far along it they are, or null while that's switched off. */
@@ -429,23 +421,8 @@ class GoalsPanel extends PluginPanel
 		redraw();
 	}
 
-	void clearRoute()
-	{
-		onClearRoute.run();
-	}
-
-	void openSetup()
-	{
-		onOpenSetup.run();
-	}
-
-	void openBank()
-	{
-		onOpenBank.run();
-	}
-
 	/**
-	 * The Farming tab's kind chips, sorted: each patch kind's label once, leaving out tree kinds (All trees has them) and
+	 * The Farming page's kind chips, sorted: each patch kind's label once, leaving out tree kinds (All trees has them) and
 	 * any label a group chip already uses.
 	 */
 	static List<String> kindChips(List<PatchView> patches)
@@ -491,16 +468,9 @@ class GoalsPanel extends PluginPanel
 			return;
 		}
 		List<String> categories = QUESTS_DIARIES.equals(kind) ? QUESTS_DIARIES_PARTS : ALL.equals(kind) ? Collections.emptyList() : Collections.singletonList(kind);
-		int done = 0, all = 0;
-		for (GoalLayout.Group g : layout.completed)
-		{
-			done += categories.isEmpty() || categories.contains(g.main.category) ? 1 : 0;
-		}
-		for (Map.Entry<String, List<GoalLayout.Group>> e : layout.sections.entrySet())
-		{
-			all += categories.isEmpty() || categories.contains(e.getKey()) ? e.getValue().size() : 0;
-		}
-		all += done;
+		Predicate<String> asked = c -> categories.isEmpty() || categories.contains(c);
+		long done = layout.completed.stream().filter(g -> asked.test(g.main.category)).count();
+		long all = done + layout.sections.entrySet().stream().filter(e -> asked.test(e.getKey())).mapToInt(e -> e.getValue().size()).sum();
 		String title = (ALL.equals(kind) ? "All goals" : kind) + (all == 0 ? "" : ", " + done + " of " + all + " done");
 		if (categories.isEmpty())
 		{
@@ -517,7 +487,7 @@ class GoalsPanel extends PluginPanel
 		Row task = slayerTask();
 		if (task != null)
 		{
-			list.add(card(goalCard(task, task.progress, task.detail)));
+			list.add(card(goalCard(task)));
 		}
 		List<GoalLayout.Group> open = new ArrayList<>();
 		layout.sections.values().forEach(open::addAll);
@@ -547,13 +517,9 @@ class GoalsPanel extends PluginPanel
 
 	private void completed(List<GoalLayout.Group> done)
 	{
-		if (!done.isEmpty())
+		if (!done.isEmpty() && section(COMPLETED, COMPLETED, done.size(), null, null))
 		{
-			list.add(sectionHeader(COMPLETED, done.size()));
-			if (!collapsed.contains(COMPLETED))
-			{
-				groups(COMPLETED, done);
-			}
+			groups(COMPLETED, done);
 		}
 	}
 
@@ -673,14 +639,7 @@ class GoalsPanel extends PluginPanel
 	/** One farm run's patches, ready first, each kind under its own heading. */
 	private void runView(Extras extras)
 	{
-		List<PatchView> ps = new ArrayList<>();
-		for (PatchView p : extras.patches)
-		{
-			if (runKey.equals(p.run))
-			{
-				ps.add(p);
-			}
-		}
+		List<PatchView> ps = only(extras.patches, p -> runKey.equals(p.run));
 		list.add(head(runName, null, null));
 		if (ps.isEmpty())
 		{
@@ -715,8 +674,7 @@ class GoalsPanel extends PluginPanel
 		}
 		// Three short chips to a row (All, Due, Done); two when any has an icon or a longer label (Not started, Elite...).
 		boolean short3 = iconItems.isEmpty() && fixedIcons.isEmpty() && options.stream().allMatch(o -> o.length() <= 6);
-		JPanel chips = new JPanel(new GridLayout(0, short3 ? 3 : 2, 4, 4));
-		chips.setOpaque(false);
+		JPanel chips = clear(new GridLayout(0, short3 ? 3 : 2, 4, 4));
 		for (String o : options)
 		{
 			Chip chip = new Chip(CONTRACT.equals(o) ? "Contract" : o, o.equals(current), () -> {
@@ -774,58 +732,31 @@ class GoalsPanel extends PluginPanel
 	{
 		List<GoalLayout.Group> open = new ArrayList<>();
 		categories.forEach(c -> open.addAll(layout.sections.getOrDefault(c, Collections.emptyList())));
-		List<GoalLayout.Group> finished = new ArrayList<>();
-		for (GoalLayout.Group g : layout.completed)
-		{
-			if (categories.contains(g.main.category))
-			{
-				finished.add(g);
-			}
-		}
-		List<String> tags = new ArrayList<>();
-		tags.add(ALL);
-		for (String t : TAG_ORDER)
-		{
-			if (open.stream().anyMatch(g -> t.equals(g.main.tag)) || finished.stream().anyMatch(g -> t.equals(g.main.tag)))
-			{
-				tags.add(t);
-			}
-		}
+		List<GoalLayout.Group> finished = only(layout.completed, g -> categories.contains(g.main.category));
+		List<String> tags = only(TAG_ORDER, t -> Stream.concat(open.stream(), finished.stream()).anyMatch(g -> t.equals(g.main.tag)));
+		tags.add(0, ALL);
 		String page = GOALS + ":" + categories.get(0);
 		filters(page, tags);
 		top.add(head(title, null, null));
 		String f = filter.getOrDefault(page, ALL);
+		Predicate<GoalLayout.Group> tagged = g -> ALL.equals(f) || f.equals(g.main.tag);
 		// Skills starts with the current Slayer task, a row of its own above the skills.
 		Row task = categories.contains("Skills") ? slayerTask() : null;
 		if (task != null)
 		{
-			list.add(card(goalCard(task, task.progress, task.detail)));
+			list.add(card(goalCard(task)));
 		}
 		// A shared page (Quests & diaries) puts each kind under its own sub-heading.
 		for (String c : categories)
 		{
-			List<GoalLayout.Group> shown = new ArrayList<>();
-			for (GoalLayout.Group g : open)
-			{
-				if (c.equals(g.main.category) && (ALL.equals(f) || f.equals(g.main.tag)))
-				{
-					shown.add(g);
-				}
-			}
+			List<GoalLayout.Group> shown = only(open, g -> c.equals(g.main.category) && tagged.test(g));
 			if (categories.size() > 1 && !shown.isEmpty())
 			{
 				list.add(subHeader(c, shown.size()));
 			}
 			groups(c, shown);
 		}
-		List<GoalLayout.Group> shownDone = new ArrayList<>();
-		for (GoalLayout.Group g : finished)
-		{
-			if (ALL.equals(f) || f.equals(g.main.tag))
-			{
-				shownDone.add(g);
-			}
-		}
+		List<GoalLayout.Group> shownDone = only(finished, tagged);
 		completed(shownDone);
 		if (open.isEmpty() && shownDone.isEmpty() && task == null)
 		{
@@ -844,8 +775,6 @@ class GoalsPanel extends PluginPanel
 	{
 		boolean dailiesOn;
 		boolean farmOn;
-		boolean dailiesPinned;
-		boolean farmPinned;
 		final List<DailyView> dailies = new ArrayList<>();
 		/* Shown regions in order (soonest first) with their patches, and every patch on its own, hidden regions' too
 		   (hiding is for All patches only), ready first. */
@@ -856,16 +785,16 @@ class GoalsPanel extends PluginPanel
 		final Set<String> hiddenRegions = new HashSet<>();
 		/* The Farming Guild contract row, or null when there's neither farm data nor a contract. */
 		FarmGroups.ContractView contract;
-		/* Each tab's favourite row ids, and everything on the game screen (goal ids, "daily:<id>", group pins). */
+		/* Each page's favourite row ids, and everything on the game screen (goal ids, "daily:<id>", group pins). */
 		final Map<String, Set<String>> favourites = new HashMap<>();
 		final Set<String> pins = new HashSet<>();
 		/* Each spirit tree spot and whether a tree is planted there, worked out here; empty when farming is not. */
 		final List<PatchPredictor.SpiritTree> spiritTrees = new ArrayList<>();
-		/* The stops of the one run over every kind of patch, by number; and whether Overview lists favourite patches by
+		/* The stops of the one run over every kind of patch, by number; and whether Favourites lists favourite patches by
 		   those stops rather than by kind (the plugin setting). */
 		final Map<Integer, StopView> stops = new HashMap<>();
 		boolean favouritesByRun;
-		/* Overview's sections, top to bottom (see GoalLayout.overviewOrder), and whether its tip on reordering them is hidden. */
+		/* Favourites' sections, top to bottom (see GoalLayout.overviewOrder), and whether its tip on reordering them is hidden. */
 		final List<String> overviewOrder = new ArrayList<>();
 		boolean overviewTipHidden;
 		/* The player's live bingo boards (see Routines.bingo). */
@@ -890,19 +819,11 @@ class GoalsPanel extends PluginPanel
 		for (Routines.Board b : x.boards)
 		{
 			String key = "bingo:" + b.id;
-			int done = 0, tiles = 0;
-			for (Routines.Tile t : b.tiles)
-			{
-				tiles += t == null ? 0 : 1;
-				done += t != null && t.done ? 1 : 0;
-			}
-			list.add(sectionHeader(key, b.name, done + " of " + tiles, null, null, false));
-			if (collapsed.contains(key))
+			if (!section(key, b.name, b.done() + " of " + b.total(), null, null))
 			{
 				continue;
 			}
-			JPanel grid = new JPanel(new GridLayout(b.size, b.size, 3, 3));
-			grid.setOpaque(false);
+			JPanel grid = clear(new GridLayout(b.size, b.size, 3, 3));
 			for (Routines.Tile t : b.tiles)
 			{
 				grid.add(new BingoTile(t, b.size, b.id));
@@ -941,7 +862,7 @@ class GoalsPanel extends PluginPanel
 					picture = new ImageIcon(fitTo(skillIcons.getSkillImage(skill, false), px));
 				}
 			}
-			else if (tile.itemId > 0 && itemManager != null)
+			else if (tile.itemId > 0)
 			{
 				itemIcon(tile.itemId, px, i -> {
 					picture = i;
@@ -996,20 +917,15 @@ class GoalsPanel extends PluginPanel
 	}
 
 	/** A stop in the one run over every kind of patch: its number, the place, and the teleport to use (null: all excluded). */
+	@RequiredArgsConstructor
 	static final class StopView
 	{
 		final int stop;
 		final String place;
 		final Routines.Tele tele;
-
-		StopView(int stop, String place, Routines.Tele tele)
-		{
-			this.stop = stop;
-			this.place = place;
-			this.tele = tele;
-		}
 	}
 
+	@RequiredArgsConstructor
 	static final class DailyView
 	{
 		final String id;
@@ -1019,23 +935,13 @@ class GoalsPanel extends PluginPanel
 		final boolean due;
 		/* Its icon item (see DailySignals.icon). */
 		final int itemId;
-
-		DailyView(String id, String label, String status, String how, boolean due, int itemId)
-		{
-			this.id = id;
-			this.label = label;
-			this.status = status;
-			this.how = how;
-			this.due = due;
-			this.itemId = itemId;
-		}
 	}
 
+	@RequiredArgsConstructor
 	static final class PatchView
 	{
 		final String region;
 		final String crop;
-		final String type;
 		final String status;
 		final String travel;
 		final String travelHow;
@@ -1057,37 +963,19 @@ class GoalsPanel extends PluginPanel
 		String state = "";
 		double progress = -1;
 		boolean attention;
-
-		PatchView(String region, String crop, String type, String status, String travel, String travelHow, boolean ready, int itemId)
-		{
-			this.region = region;
-			this.crop = crop;
-			this.type = type;
-			this.status = status;
-			this.travel = travel;
-			this.travelHow = travelHow;
-			this.ready = ready;
-			this.itemId = itemId;
-		}
 	}
 
+	@RequiredArgsConstructor
 	static final class Region
 	{
 		final String name;
 		final String summary;
 		final boolean anyReady;
 		final List<PatchView> patches = new ArrayList<>();
-
-		Region(String name, String summary, boolean anyReady)
-		{
-			this.name = name;
-			this.summary = summary;
-			this.anyReady = anyReady;
-		}
 	}
 
 	/**
-	 * Daily tasks: due ones first, each with its status; right-click to tick one off or put them on screen. In Overview,
+	 * Daily tasks: due ones first, each with its status; right-click to tick one off or put them on screen. In Favourites,
 	 * only the favourite ones, and nothing when there are none. True when anything was shown.
 	 */
 	private boolean dailies(Extras x, boolean overview)
@@ -1105,28 +993,16 @@ class GoalsPanel extends PluginPanel
 			{
 				return false;
 			}
-			String pin = Favourites.groupPin(DAILIES);
-			JComponent header = sectionHeader(DAILIES, DAILIES, String.valueOf(shown.stream().filter(d -> d.due).count()), null, pin, x.pins.contains(pin));
-			header.setComponentPopupMenu(dailiesMenu(x, null));
-			inheritMenu(header);
-			list.add(header);
-			if (collapsed.contains(DAILIES))
+			if (!section(DAILIES, DAILIES, shown.stream().filter(d -> d.due).count(), null, Favourites.groupPin(DAILIES)))
 			{
 				return true;
 			}
 		}
-		for (DailyView d : shown)
-		{
-			if ("Due".equals(f) && !d.due || "Done".equals(f) && d.due)
-			{
-				continue;
-			}
-			list.add(card(dailyCard(x, d, overview)));
-		}
+		only(shown, d -> ALL.equals(f) || d.due == "Due".equals(f)).forEach(d -> list.add(card(dailyCard(x, d, overview))));
 		return true;
 	}
 
-	/** A daily task as a row: its item's icon, its status, how to do it (on its own tab), ★ and ▣ for just this task. */
+	/** A daily task as a row: its item's icon, its status, how to do it (on its own page), ★ and ▣ for just this task. */
 	private Card dailyCard(Extras x, DailyView d, boolean overview)
 	{
 		Card c = new Card();
@@ -1155,9 +1031,9 @@ class GoalsPanel extends PluginPanel
 		JPopupMenu m = new JPopupMenu();
 		if (d != null && d.due)
 		{
-			m.add(item("Mark done", () -> onDailyDone.accept(d.id)));
+			m.add(item("Mark done", () -> goals.dailyDone(d.id)));
 		}
-		m.add(item(x.dailiesPinned ? "Remove daily tasks from game screen" : "Show daily tasks on game screen", () -> onPin.accept(GoalTracker.DAILIES)));
+		m.add(pinItem(GoalTracker.DAILIES, " daily tasks", x.pins.contains(GoalTracker.DAILIES)));
 		return m;
 	}
 
@@ -1167,7 +1043,7 @@ class GoalsPanel extends PluginPanel
 		return x.allRegions.isEmpty() && x.contract != null ? CONTRACT : ALL_PATCHES;
 	}
 
-	/** Overview's Farming section: the tab's favourite patches and the contract, ready first. False (and nothing) when none. */
+	/** Favourites' Farming section: the page's favourite patches and the contract, ready first. False (and nothing) when none. */
 	private boolean farmingOverview(Extras x)
 	{
 		if (!x.farmOn)
@@ -1180,12 +1056,7 @@ class GoalsPanel extends PluginPanel
 		{
 			return false;
 		}
-		String pin = Favourites.groupPin(FARMING);
-		JComponent header = sectionHeader(FARMING, FARMING, String.valueOf(shown.size()), null, pin, x.pins.contains(pin));
-		header.setComponentPopupMenu(farmMenu(x));
-		inheritMenu(header);
-		list.add(header);
-		if (!collapsed.contains(FARMING))
+		if (section(FARMING, FARMING, shown.size(), null, Favourites.groupPin(FARMING)))
 		{
 			farmFavouriteRows(x, byId, shown, x.favouritesByRun);
 		}
@@ -1202,18 +1073,10 @@ class GoalsPanel extends PluginPanel
 		return byId;
 	}
 
-	/** The Farming tab's favourites that are there now (a patch with a timer, or the contract), in the order saved. */
+	/** The Farming page's favourites that are there now (a patch with a timer, or the contract), in the order saved. */
 	private List<String> farmFavouriteIds(Extras x, Map<String, PatchView> byId)
 	{
-		List<String> shown = new ArrayList<>();
-		for (String id : favourites(FARMING))
-		{
-			if (FarmGroups.CONTRACT_ID.equals(id) ? x.contract != null : byId.containsKey(id))
-			{
-				shown.add(id);
-			}
-		}
-		return shown;
+		return only(new ArrayList<>(favourites(FARMING)), id -> FarmGroups.CONTRACT_ID.equals(id) ? x.contract != null : byId.containsKey(id));
 	}
 
 	/**
@@ -1259,9 +1122,7 @@ class GoalsPanel extends PluginPanel
 		String key = "farm:" + RUN_ORDER;
 		Map<String, PatchView> byId = patchesById(x);
 		List<String> shown = farmFavouriteIds(x, byId);
-		String pin = Favourites.groupPin(FARMING);
-		list.add(sectionHeader(key, RUN_ORDER, String.valueOf(shown.size()), null, pin, x.pins.contains(pin)));
-		if (collapsed.contains(key))
+		if (!section(key, RUN_ORDER, shown.size(), null, Favourites.groupPin(FARMING)))
 		{
 			return;
 		}
@@ -1321,9 +1182,6 @@ class GoalsPanel extends PluginPanel
 		p.setBorder(new EmptyBorder(8, 10, 8, 10));
 
 		JLabel icon = new IconSlot(ICON);
-		icon.setPreferredSize(new Dimension(ICON, ICON));
-		icon.setHorizontalAlignment(SwingConstants.CENTER);
-		icon.setVerticalAlignment(SwingConstants.TOP);
 		if (s == null && first != null)
 		{
 			teleIcon(first.travelCat, first.travelItem, icon);
@@ -1334,18 +1192,9 @@ class GoalsPanel extends PluginPanel
 		}
 		p.add(icon, BorderLayout.WEST);
 
-		JPanel body = new JPanel(new DynamicGridLayout(0, 1, 0, 5));
-		body.setOpaque(false);
-		JLabel count = new JLabel(ready > 0 ? ready + " ready" : "");
-		count.setFont(Look.VALUE);
-		count.setForeground(Look.GOOD);
-		if (ready > 0)
-		{
-			count.setIcon(new MarkIcon(Look.Mark.DONE, Look.GOOD));
-			count.setIconTextGap(2);
-		}
-		JPanel line = new JPanel(new BorderLayout(6, 0));
-		line.setOpaque(false);
+		JPanel body = clear(new DynamicGridLayout(0, 1, 0, 5));
+		JLabel count = value(ready > 0 ? ready + " ready" : "", Look.GOOD, true);
+		JPanel line = clear(new BorderLayout(6, 0));
 		line.add(new Wrap(s != null ? s.place : first != null ? first.region : FarmGroups.GUILD, Look.TITLE, ready > 0 ? Look.FG : Look.FG_2, TEXT - count.getPreferredSize().width - 6, 2), BorderLayout.CENTER);
 		line.add(count, BorderLayout.EAST);
 		body.add(line);
@@ -1353,7 +1202,7 @@ class GoalsPanel extends PluginPanel
 			Look.BODY, noTele ? Look.FLAME : Look.MUTED, TEXT, 0));
 		for (PatchView v : FarmRows.readyFirst(ps, q -> q.ready))
 		{
-			body.add(stopPatch(v));
+			body.add(cropLine(v.itemId, v.crop, 1, value(v.status, stateColour(v.ready, v.attention, Look.MUTED), v.ready)));
 		}
 		if (contract && x.contract != null)
 		{
@@ -1361,26 +1210,10 @@ class GoalsPanel extends PluginPanel
 		}
 		p.add(body, BorderLayout.CENTER);
 
-		p.setToolTipText(how.isEmpty() ? null : "<html>" + escape(travel) + "<br><div style='width:180px'>" + escape(how) + "</div></html>");
-		Card menu = new Card();
-		menu.menu = farmMenu(x);
-		p.setComponentPopupMenu(menu.menu);
-		inheritMenu(p);
-		p.addMouseListener(new MouseAdapter()
-		{
-			@Override
-			public void mouseEntered(MouseEvent e)
-			{
-				p.hover(true);
-			}
-
-			@Override
-			public void mouseExited(MouseEvent e)
-			{
-				p.hover(false);
-			}
-		});
-		keys(p, menu, () -> { }, () -> { });
+		Card c = new Card();
+		c.tooltip = how.isEmpty() ? null : tip(travel, how);
+		c.menu = farmMenu(x);
+		live(p, c, () -> { }, () -> { });
 		return p;
 	}
 
@@ -1390,59 +1223,55 @@ class GoalsPanel extends PluginPanel
 	 */
 	private JComponent contractLine(FarmGroups.ContractView v)
 	{
-		JPanel l = new JPanel(new BorderLayout(6, 0));
-		l.setOpaque(false);
-		JLabel icon = new IconSlot(16);
-		icon.setPreferredSize(new Dimension(16, 16));
-		icon.setVerticalAlignment(SwingConstants.TOP);
-		cropIcon(v.itemId).accept(icon);
-		Color colour = v.ready ? Look.GOOD : v.attention ? Look.BAD : Look.MUTED;
-		int width = TEXT - 16 - 6;
-		l.add(icon, BorderLayout.WEST);
+		Color colour = stateColour(v.ready, v.attention, Look.MUTED);
 		if (v.value.length() <= SHORT_VALUE)
 		{
-			JLabel status = new JLabel(v.value);
-			status.setFont(Look.VALUE);
-			status.setForeground(colour);
-			status.setVerticalAlignment(SwingConstants.TOP);
-			if (v.ready)
-			{
-				status.setIcon(new MarkIcon(Look.Mark.DONE, Look.GOOD));
-				status.setIconTextGap(2);
-			}
-			l.add(new Wrap(v.title, Look.BODY, Look.FG_2, width - status.getPreferredSize().width - 6, 3), BorderLayout.CENTER);
-			l.add(status, BorderLayout.EAST);
+			return cropLine(v.itemId, v.title, 3, value(v.value, colour, v.ready));
 		}
-		else
-		{
-			JPanel text = new JPanel(new DynamicGridLayout(0, 1, 0, 2));
-			text.setOpaque(false);
-			text.add(new Wrap(v.title, Look.BODY, Look.FG_2, width, 3));
-			text.add(new Wrap(v.value, Look.VALUE, colour, width, 0));
-			l.add(text, BorderLayout.CENTER);
-		}
+		JPanel text = clear(new DynamicGridLayout(0, 1, 0, 2));
+		text.add(new Wrap(v.title, Look.BODY, Look.FG_2, CROP_TEXT, 3));
+		text.add(new Wrap(v.value, Look.VALUE, colour, CROP_TEXT, 0));
+		JPanel l = clear(new BorderLayout(6, 0));
+		l.add(cropSlot(v.itemId), BorderLayout.WEST);
+		l.add(text, BorderLayout.CENTER);
 		return l;
 	}
 
-	/** A patch's line in a stop: its crop's icon and name, then ready (with a ✓) or its time; red when it needs you. */
-	private JComponent stopPatch(PatchView v)
+	/** A line in a stop: a crop's icon, what it is (the patch's crop, the contract), then ready with a ✓ or its time. */
+	private JComponent cropLine(int itemId, String text, int maxLines, JLabel value)
 	{
-		JPanel l = new JPanel(new BorderLayout(6, 0));
-		l.setOpaque(false);
-		JLabel icon = new IconSlot(16);
-		icon.setPreferredSize(new Dimension(16, 16));
-		cropIcon(v.itemId).accept(icon);
-		JLabel status = new JLabel(v.status);
-		status.setFont(Look.VALUE);
-		status.setForeground(v.ready ? Look.GOOD : v.attention ? Look.BAD : Look.MUTED);
-		if (v.ready)
+		value.setVerticalAlignment(SwingConstants.TOP);
+		JPanel l = clear(new BorderLayout(6, 0));
+		l.add(cropSlot(itemId), BorderLayout.WEST);
+		l.add(new Wrap(text, Look.BODY, Look.FG_2, CROP_TEXT - value.getPreferredSize().width - 6, maxLines), BorderLayout.CENTER);
+		l.add(value, BorderLayout.EAST);
+		return l;
+	}
+
+	private JLabel cropSlot(int itemId)
+	{
+		JLabel icon = new IconSlot(CROP);
+		cropIcon(itemId).accept(icon);
+		return icon;
+	}
+
+	/** Green when it's ready, red when it's diseased or dead, else as given. */
+	private static Color stateColour(boolean ready, boolean attention, Color otherwise)
+	{
+		return ready ? Look.GOOD : attention ? Look.BAD : otherwise;
+	}
+
+	/** A row's value, with a ✓ before it when it's done or ready. */
+	private static JLabel value(String text, Color colour, boolean check)
+	{
+		JLabel l = new JLabel(text);
+		l.setFont(Look.VALUE);
+		l.setForeground(colour);
+		if (check && !text.isEmpty())
 		{
-			status.setIcon(new MarkIcon(Look.Mark.DONE, Look.GOOD));
-			status.setIconTextGap(2);
+			l.setIcon(new MarkIcon(Look.Mark.DONE, colour));
+			l.setIconTextGap(2);
 		}
-		l.add(icon, BorderLayout.WEST);
-		l.add(new Wrap(v.crop, Look.BODY, Look.FG_2, TEXT - 16 - 6 - status.getPreferredSize().width - 6, 1), BorderLayout.CENTER);
-		l.add(status, BorderLayout.EAST);
 		return l;
 	}
 
@@ -1452,11 +1281,13 @@ class GoalsPanel extends PluginPanel
 		for (Map.Entry<String, List<PatchView>> e : byKind(ps).entrySet())
 		{
 			list.add(subHeader(e.getKey(), e.getValue().size()));
-			for (PatchView p : FarmRows.readyFirst(e.getValue(), v -> v.ready))
-			{
-				list.add(card(patchCard(x, p)));
-			}
+			patchRows(x, e.getValue());
 		}
+	}
+
+	private void patchRows(Extras x, List<PatchView> ps)
+	{
+		FarmRows.readyFirst(ps, p -> p.ready).forEach(p -> list.add(card(patchCard(x, p))));
 	}
 
 	/** Patches by their kind's label (its key when it has none), labels in name order, each list in the order given. */
@@ -1470,7 +1301,7 @@ class GoalsPanel extends PluginPanel
 		return groups;
 	}
 
-	/** The Farming tab: the view its chip picks. Ready rows come first in each. */
+	/** The Farming page: the view its chip picks. Ready rows come first in each. */
 	private void farmingView(Extras x)
 	{
 		String f = filter.getOrDefault(FARMING, farmDefault(x));
@@ -1508,9 +1339,7 @@ class GoalsPanel extends PluginPanel
 	/** Spirit trees: each spot and whether a tree is planted there; a green bar when grown, amber when diseased or dead, grey while growing. */
 	private void spiritTrees(Extras x)
 	{
-		String key = "farm:" + SPIRIT_TREES;
-		list.add(sectionHeader(key, SPIRIT_TREES, String.valueOf(x.spiritTrees.size()), null, null, false));
-		if (collapsed.contains(key))
+		if (!section("farm:" + SPIRIT_TREES, SPIRIT_TREES, x.spiritTrees.size(), null, null))
 		{
 			return;
 		}
@@ -1549,14 +1378,13 @@ class GoalsPanel extends PluginPanel
 			shown.removeAll(x.hiddenRegions);
 			openPicker(key, ALL_PATCHES, shown);
 		};
-		list.add(sectionHeader(key, ALL_PATCHES, String.valueOf(x.regions.size()), edit, GoalTracker.FARMING, x.farmPinned));
-		if (collapsed.contains(key))
+		if (!section(key, ALL_PATCHES, x.regions.size(), edit, GoalTracker.FARMING))
 		{
 			return;
 		}
 		if (picker)
 		{
-			picker(x.allRegions, x.allRegions, () -> onRegionsSet.accept(FarmRows.hiddenAfter(x.allRegions, x.hiddenRegions, picked)));
+			picker(x.allRegions, x.allRegions, () -> goals.setHiddenRegions(FarmRows.hiddenAfter(x.allRegions, x.hiddenRegions, picked)));
 			return;
 		}
 		if (x.allRegions.isEmpty())
@@ -1580,34 +1408,24 @@ class GoalsPanel extends PluginPanel
 			boolean attention = r.patches.stream().anyMatch(p -> p.attention);
 			// The region's icon is its soonest patch's crop.
 			Card row = simpleCard(r.patches.isEmpty() ? 0 : r.patches.get(0).itemId, r.name, r.summary,
-				r.anyReady ? Look.GOOD : attention ? Look.BAD : Look.FG_2);
+				stateColour(r.anyReady, attention, Look.FG_2));
 			row.chevron = open ? Look.Mark.OPEN : Look.Mark.NEXT;
-			row.click = () -> {
-				if (!expanded.remove(key))
-				{
-					expanded.add(key);
-				}
-				redraw();
-			};
+			row.click = () -> flip(expanded, key);
 			JPopupMenu m = farmMenu(x);
-			m.insert(item("Hide " + r.name, () -> onRegion.accept(r.name)), 0);
+			m.insert(item("Hide " + r.name, () -> goals.toggleRegion(r.name)), 0);
 			String regionPin = Favourites.regionPin(r.name);
-			m.insert(item(x.pins.contains(regionPin) ? "Remove from game screen" : "Show on game screen", () -> onPin.accept(regionPin)), 0);
+			m.insert(pinItem(regionPin, "", x.pins.contains(regionPin)), 0);
 			row.menu = m;
 			list.add(card(row));
 			if (open)
 			{
-				// Patches as cards like every other patch row, so each one reads the same wherever it's shown.
-				for (PatchView p : FarmRows.readyFirst(r.patches, v -> v.ready))
-				{
-					list.add(card(patchCard(x, p)));
-				}
+				patchRows(x, r.patches);
 			}
 		}
 	}
 
 	/**
-	 * ★ Favourites: the tab's favourite patches and the contract in the order saved (ready first), hidden regions
+	 * ★ Favourites: the page's favourite patches and the contract in the order saved (ready first), hidden regions
 	 * included. "edit" opens the picker of every patch plus the contract; ▣ on the header puts the list on screen.
 	 */
 	private void farmFavourites(Extras x)
@@ -1617,10 +1435,7 @@ class GoalsPanel extends PluginPanel
 		Map<String, PatchView> byId = patchesById(x);
 		List<String> shown = farmFavouriteIds(x, byId);
 		boolean picker = FAVOURITES.equals(picking);
-		String pin = Favourites.groupPin(FARMING);
-		list.add(sectionHeader(key, FAVOURITES, String.valueOf(shown.size()),
-			picker ? null : () -> openPicker(key, FAVOURITES, favs), pin, x.pins.contains(pin)));
-		if (collapsed.contains(key))
+		if (!section(key, FAVOURITES, shown.size(), picker ? null : () -> openPicker(key, FAVOURITES, favs), Favourites.groupPin(FARMING)))
 		{
 			return;
 		}
@@ -1644,7 +1459,7 @@ class GoalsPanel extends PluginPanel
 					labels.add(p.crop + " · " + FarmRows.sub(p.region, p.name, ""));
 				}
 			}
-			picker(ids, labels, () -> onFavouritesSet.accept(FARMING, FarmRows.favouritesAfter(favs, ids, picked)));
+			picker(ids, labels, () -> goals.setFavourites(FARMING, FarmRows.favouritesAfter(favs, ids, picked)));
 			return;
 		}
 		if (shown.isEmpty())
@@ -1658,24 +1473,14 @@ class GoalsPanel extends PluginPanel
 	/** Special or All trees, under a heading per kind, ready first: hidden regions too (hiding is for All patches only). */
 	private void farmGroup(Extras x, String name, String pin, Predicate<String> kinds, String none)
 	{
-		List<PatchView> ps = new ArrayList<>();
-		for (PatchView p : x.patches)
-		{
-			if (kinds.test(p.kind))
-			{
-				ps.add(p);
-			}
-		}
-		String key = "farm:" + name;
-		list.add(sectionHeader(key, name, String.valueOf(ps.size()), null, pin, x.pins.contains(pin)));
-		if (collapsed.contains(key))
+		List<PatchView> ps = only(x.patches, p -> kinds.test(p.kind));
+		if (!section("farm:" + name, name, ps.size(), null, pin))
 		{
 			return;
 		}
 		if (ps.isEmpty())
 		{
 			list.add(note(none));
-			return;
 		}
 		kindRows(x, ps);
 	}
@@ -1689,8 +1494,7 @@ class GoalsPanel extends PluginPanel
 	/** A quiet heading over some rows, with something to press on its right when there is one. */
 	static JComponent head(String title, String link, Runnable run)
 	{
-		JPanel p = new JPanel(new BorderLayout(6, 0));
-		p.setOpaque(false);
+		JPanel p = clear(new BorderLayout(6, 0));
 		p.setBorder(new EmptyBorder(6, 2, 2, 2));
 		JLabel l = new JLabel(title);
 		l.setFont(Look.SMALL);
@@ -1727,11 +1531,11 @@ class GoalsPanel extends PluginPanel
 		c.title = p.crop;
 		c.value = p.status;
 		c.check = p.ready;
-		c.valueColour = p.ready ? Look.GOOD : p.attention ? Look.BAD : Look.FG_2;
+		c.valueColour = stateColour(p.ready, p.attention, Look.FG_2);
 		c.progress = p.progress;
 		c.barDone = p.ready;
 		c.sub = FarmRows.sub(p.region, p.name, p.travel);
-		c.tooltip = p.travelHow.isEmpty() ? null : "<html>" + escape(p.crop) + "<br><div style='width:180px'>" + escape(p.travelHow) + "</div></html>";
+		c.tooltip = p.travelHow.isEmpty() ? null : tip(p.crop, p.travelHow);
 		return c;
 	}
 
@@ -1750,7 +1554,7 @@ class GoalsPanel extends PluginPanel
 		c.pinned = x.pins.contains(c.pinId);
 		c.icon = cropIcon(v.itemId);
 		c.title = v.title;
-		Color state = v.ready ? Look.GOOD : v.attention ? Look.BAD : Look.FG_2;
+		Color state = stateColour(v.ready, v.attention, Look.FG_2);
 		if (v.value.length() <= SHORT_VALUE)
 		{
 			c.value = v.value;
@@ -1804,7 +1608,7 @@ class GoalsPanel extends PluginPanel
 	private JPopupMenu farmMenu(Extras x)
 	{
 		JPopupMenu m = new JPopupMenu();
-		m.add(item(x.farmPinned ? "Remove farming from game screen" : "Show farming on game screen", () -> onPin.accept(GoalTracker.FARMING)));
+		m.add(pinItem(GoalTracker.FARMING, " farming", x.pins.contains(GoalTracker.FARMING)));
 		return m;
 	}
 
@@ -1833,8 +1637,7 @@ class GoalsPanel extends PluginPanel
 				boxes.get(i).setSelected(picked.contains(ids.get(i)));
 			}
 		};
-		JPanel bar = new JPanel(new GridLayout(1, 3, 4, 0));
-		bar.setOpaque(false);
+		JPanel bar = clear(new GridLayout(1, 3, 4, 0));
 		bar.add(Press.button("Select all", null, 26, () -> {
 			picked.addAll(ids);
 			sync.run();
@@ -1880,35 +1683,27 @@ class GoalsPanel extends PluginPanel
 	 */
 	private void kindView(Extras x, String label)
 	{
-		List<PatchView> ps = new ArrayList<>();
-		for (PatchView p : x.patches)
-		{
-			if (label.equals(p.kindLabel))
-			{
-				ps.add(p);
-			}
-		}
+		List<PatchView> ps = only(x.patches, p -> label.equals(p.kindLabel));
 		ps.sort(Comparator.comparingInt((PatchView p) -> p.order > 0 ? p.order : Integer.MAX_VALUE).thenComparing(p -> p.region));
 		// The pin is the kind's key; an old "farming:Herbs" pin still shows as pinned, and is what a click takes off.
 		String legacy = GoalTracker.FARMING + ":" + label;
 		String kind = ps.isEmpty() ? "" : ps.get(0).kind;
-		boolean hasLegacy = x.pins.contains(legacy);
-		String pin = hasLegacy || kind.isEmpty() ? legacy : Favourites.kindPin(kind);
-		boolean pinned = hasLegacy || !kind.isEmpty() && x.pins.contains(Favourites.kindPin(kind));
-		String key = "farm:kind:" + label;
-		list.add(sectionHeader(key, label, String.valueOf(ps.size()), null, pin, pinned));
-		if (collapsed.contains(key))
+		String pin = x.pins.contains(legacy) || kind.isEmpty() ? legacy : Favourites.kindPin(kind);
+		if (!section("farm:kind:" + label, label, ps.size(), null, pin))
 		{
 			return;
 		}
-		for (PatchView p : FarmRows.readyFirst(ps, v -> v.ready))
-		{
-			list.add(card(patchCard(x, p)));
-		}
+		patchRows(x, ps);
 		if (ps.isEmpty())
 		{
 			list.add(note("No patches of this kind."));
 		}
+	}
+
+	/** The tradeable item with exactly this name. */
+	private int itemNamed(String name, int otherwise)
+	{
+		return itemManager.search(name).stream().filter(i -> i.getName().equalsIgnoreCase(name)).map(ItemPrice::getId).findFirst().orElse(otherwise);
 	}
 
 	/** The icon for a teleport: its item (a cape, a tablet...), or one for its kind (fairy ring, spell, spirit tree, house). */
@@ -1932,17 +1727,7 @@ class GoalsPanel extends PluginPanel
 				fixed = skillIcons.getSkillImage(Skill.CONSTRUCTION, true);
 				break;
 			default:
-				if (!travelItem.isEmpty() && itemManager != null)
-				{
-					for (ItemPrice ip : itemManager.search(travelItem))
-					{
-						if (ip.getName().equalsIgnoreCase(travelItem))
-						{
-							item = ip.getId();
-							break;
-						}
-					}
-				}
+				item = travelItem.isEmpty() ? -1 : itemNamed(travelItem, -1);
 				if (item <= 0)
 				{
 					fixed = skillIcons.getSkillImage(Skill.MAGIC, true);
@@ -1952,7 +1737,7 @@ class GoalsPanel extends PluginPanel
 		{
 			label.setIcon(new ImageIcon(fitTo(fixed, 20)));
 		}
-		else if (item > 0 && itemManager != null)
+		else if (item > 0)
 		{
 			itemIcon(item, 24, label::setIcon);
 		}
@@ -1964,6 +1749,12 @@ class GoalsPanel extends PluginPanel
 		i.setFont(Look.BODY);
 		i.addActionListener(e -> run.run());
 		return i;
+	}
+
+	/** Puts something on the game screen or takes it off: what's right-clicked itself, or the kind of thing named. */
+	private JMenuItem pinItem(String pin, String what, boolean pinned)
+	{
+		return item(pinned ? "Remove" + what + " from game screen" : "Show" + what + " on game screen", () -> goals.togglePin(pin));
 	}
 
 	/** A quiet line of text in the list, wrapped to the panel so a long one is never cut short. */
@@ -1991,13 +1782,12 @@ class GoalsPanel extends PluginPanel
 		{
 			return false;
 		}
-		// ▣ puts that tab's favourites on the game screen (not for Completed).
+		// ▣ puts that page's favourites on the game screen (not for Completed).
 		String pin = COMPLETED.equals(name) ? null : Favourites.groupPin(name);
-		list.add(sectionHeader(name, name, String.valueOf(picks.size()), null, pin, pin != null && lastExtras.pins.contains(pin)));
-		if (!collapsed.contains(name))
+		if (section(name, name, picks.size(), null, pin))
 		{
 			picks.groups.forEach(this::group);
-			picks.rows.forEach(r -> list.add(card(goalCard(r, r.progress, r.detail))));
+			picks.rows.forEach(r -> list.add(card(goalCard(r))));
 		}
 		return true;
 	}
@@ -2010,27 +1800,11 @@ class GoalsPanel extends PluginPanel
 		if (!g.parts.isEmpty())
 		{
 			main.parts = (open ? "Hide parts" : "Show parts") + "  ·  " + g.partsDone() + " of " + g.partsTotal() + " done";
-			main.partsToggle = () -> {
-				if (!expanded.remove(g.main.id))
-				{
-					expanded.add(g.main.id);
-				}
-				redraw();
-			};
+			main.partsToggle = () -> flip(expanded, g.main.id);
 		}
 		list.add(card(main));
-		List<Card> under = new ArrayList<>();
-		for (Row x : g.extras)
-		{
-			under.add(goalCard(x, x.progress, x.detail));
-		}
-		if (open)
-		{
-			for (Row p : g.parts)
-			{
-				under.add(goalCard(p, p.progress, p.detail));
-			}
-		}
+		List<Row> under = new ArrayList<>(g.extras);
+		under.addAll(open ? g.parts : Collections.emptyList());
 		if (!under.isEmpty())
 		{
 			list.add(children(under));
@@ -2038,15 +1812,11 @@ class GoalsPanel extends PluginPanel
 	}
 
 	/** Rows that hang off the one above, flat and smaller, set in under it. */
-	private JComponent children(List<Card> cards)
+	private JComponent children(List<Row> rows)
 	{
-		JPanel p = new JPanel(new DynamicGridLayout(0, 1, 0, 2));
-		p.setOpaque(false);
+		JPanel p = clear(new DynamicGridLayout(0, 1, 0, 2));
 		p.setBorder(new EmptyBorder(0, CHILD_INDENT, 4, 0));
-		for (Card c : cards)
-		{
-			p.add(row(c, true));
-		}
+		rows.forEach(r -> p.add(row(goalCard(r), true)));
 		return p;
 	}
 
@@ -2058,20 +1828,14 @@ class GoalsPanel extends PluginPanel
 		return goalCard(g.main, g.progress(), detail);
 	}
 
-	private JComponent sectionHeader(String name, int count)
-	{
-		return sectionHeader(name, name, String.valueOf(count), null, null, false);
-	}
-
 	/**
 	 * A section's heading, folded by key: a fold mark, its name and its count. On the right, an "edit" link when there's a
-	 * picker, and ▣ when the whole section can go on screen.
+	 * picker, and ▣ when the whole section can go on screen. False when it's folded, and its rows are to be left out.
 	 */
-	private JComponent sectionHeader(String key, String name, String count, Runnable edit, String pinId, boolean pinned)
+	private boolean section(String key, String name, Object count, Runnable edit, String pinId)
 	{
 		boolean shut = collapsed.contains(key);
-		JPanel p = new JPanel(new BorderLayout(3, 0));
-		p.setOpaque(false);
+		JPanel p = clear(new BorderLayout(3, 0));
 		p.setBorder(new EmptyBorder(6, 0, 2, 2));
 		JLabel l = new JLabel(name + "  ·  " + count, new MarkIcon(shut ? Look.Mark.NEXT : Look.Mark.OPEN, Look.MUTED), SwingConstants.LEADING);
 		l.setFont(Look.SMALL);
@@ -2082,8 +1846,7 @@ class GoalsPanel extends PluginPanel
 		if (edit != null || pinId != null)
 		{
 			// "edit" and ▣ take their own clicks, so they don't fold the section.
-			JPanel east = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
-			east.setOpaque(false);
+			JPanel east = clear(new FlowLayout(FlowLayout.RIGHT, 6, 0));
 			if (edit != null)
 			{
 				JLabel e = link("Edit", edit);
@@ -2092,7 +1855,7 @@ class GoalsPanel extends PluginPanel
 			}
 			if (pinId != null)
 			{
-				east.add(glyph(false, pinned, "Show on game screen", "Remove from game screen", () -> onPin.accept(pinId)));
+				east.add(glyph(false, lastExtras.pins.contains(pinId), "Show on game screen", "Remove from game screen", () -> goals.togglePin(pinId)));
 			}
 			p.add(east, BorderLayout.EAST);
 		}
@@ -2104,13 +1867,20 @@ class GoalsPanel extends PluginPanel
 				justDragged = false;
 				return;
 			}
-			if (!collapsed.remove(key))
-			{
-				collapsed.add(key);
-			}
-			redraw();
+			flip(collapsed, key);
 		});
-		return p;
+		list.add(p);
+		return !shut;
+	}
+
+	/** Folds or unfolds something. */
+	private void flip(Set<String> set, String key)
+	{
+		if (!set.remove(key))
+		{
+			set.add(key);
+		}
+		redraw();
 	}
 
 	/** The open goals, the latest to move first, with the Slayer task among them. */
@@ -2123,16 +1893,7 @@ class GoalsPanel extends PluginPanel
 		{
 			byId.put(task.id, new GoalLayout.Group(task, Collections.emptyList()));
 		}
-		List<GoalLayout.Group> out = new ArrayList<>();
-		for (String id : x.latest)
-		{
-			GoalLayout.Group g = byId.get(id);
-			if (g != null)
-			{
-				out.add(g);
-			}
-		}
-		return out;
+		return x.latest.stream().map(byId::get).filter(Objects::nonNull).collect(Collectors.toList());
 	}
 
 	/** A goal on the first page: its row without ★ and ▣, which are on its own page and in its right-click menu. */
@@ -2144,12 +1905,17 @@ class GoalsPanel extends PluginPanel
 		return card(c);
 	}
 
+	private Card goalCard(Row r)
+	{
+		return goalCard(r, r.progress, r.detail);
+	}
+
 	/** One goal as a row. progress and detail can differ from the row's own (a main goal measured by its parts). */
 	private Card goalCard(Row r, double progress, String detail)
 	{
 		Card c = new Card();
 		c.id = r.id;
-		// Its ★ saves under the goal's own tab, also when clicked in Overview.
+		// Its ★ saves under the goal's own page, also when clicked in Favourites.
 		c.favTab = r.category;
 		c.pinId = r.id;
 		c.fav = favourites(r.category).contains(r.id);
@@ -2170,7 +1936,7 @@ class GoalsPanel extends PluginPanel
 			+ "<br>Right-click to " + (r.pinned ? "remove it from" : "show it on") + " the game screen</html>";
 		// Right-click: show this goal on the game screen, or take it off.
 		JPopupMenu menu = new JPopupMenu();
-		menu.add(item(r.pinned ? "Remove from game screen" : "Show on game screen", () -> onPin.accept(r.id)));
+		menu.add(pinItem(r.id, "", r.pinned));
 		c.menu = menu;
 		if (r.link != null)
 		{
@@ -2200,23 +1966,19 @@ class GoalsPanel extends PluginPanel
 
 		int iconSize = child ? CHILD_ICON : c.iconSize;
 		JLabel icon = new IconSlot(iconSize);
-		icon.setPreferredSize(new Dimension(iconSize, iconSize));
-		icon.setHorizontalAlignment(SwingConstants.CENTER);
-		icon.setVerticalAlignment(SwingConstants.TOP);
 		if (c.icon != null)
 		{
 			c.icon.accept(icon);
 		}
 		p.add(icon, BorderLayout.WEST);
 
-		JPanel body = new JPanel(new DynamicGridLayout(0, 1, 0, 2));
-		body.setOpaque(false);
+		JPanel body = clear(new DynamicGridLayout(0, 1, 0, 2));
 
 		boolean impliedFav = c.fav && GOALS.equals(view) && STARRED.equals(filter.get(GOALS));
 		JLabel star = glyph(true, c.fav, "Add to favourites", "Remove from favourites",
-			c.favTab == null ? null : () -> onFavourite.accept(c.favTab, c.id));
+			c.favTab == null ? null : () -> goals.toggleFavourite(c.favTab, c.id));
 		JLabel pin = glyph(false, c.pinned, "Show on game screen", "Remove from game screen",
-			c.pinId == null ? null : () -> onPin.accept(c.pinId));
+			c.pinId == null ? null : () -> goals.togglePin(c.pinId));
 		Runnable hideGlyphs = () -> {
 			reveal(star, c.fav && !impliedFav);
 			reveal(pin, c.pinned);
@@ -2226,26 +1988,17 @@ class GoalsPanel extends PluginPanel
 			reveal(pin, true);
 		};
 		hideGlyphs.run();
-		JPanel glyphs = new JPanel(new GridLayout(1, 2, 2, 0));
-		glyphs.setOpaque(false);
+		JPanel glyphs = clear(new GridLayout(1, 2, 2, 0));
 		glyphs.add(pin);
 		glyphs.add(star);
 		boolean hasGlyphs = c.favTab != null || c.pinId != null;
 
-		JLabel value = new JLabel(c.value);
-		value.setFont(Look.VALUE);
-		value.setForeground(c.valueColour);
-		if (c.check && !c.value.isEmpty())
-		{
-			value.setIcon(new MarkIcon(Look.Mark.DONE, c.valueColour));
-			value.setIconTextGap(2);
-		}
+		JLabel value = value(c.value, c.valueColour, c.check);
 		int text = child ? CHILD_TEXT : TEXT + ICON - iconSize - (c.chevron != null ? 21 : 0), valueWidth = value.getPreferredSize().width;
 		// A long value (a timer's "Resets in 14h 3m"), or a yes/no goal's "In progress" with nothing under it, goes on the
 		// next line, so the title has the row's whole width.
 		boolean below = !c.value.isEmpty() && (valueWidth > WIDE_VALUE || c.sub.isEmpty() && c.progress < 0 && hasGlyphs);
-		JPanel line = new JPanel(new BorderLayout(6, 0));
-		line.setOpaque(false);
+		JPanel line = clear(new BorderLayout(6, 0));
 		line.add(new Wrap(c.title, child ? Look.VALUE : Look.TITLE, child ? Look.FG_2 : c.titleColour,
 			text - (below || c.value.isEmpty() ? 0 : valueWidth + 6), 3), BorderLayout.CENTER);
 		if (!below && !c.value.isEmpty())
@@ -2283,8 +2036,7 @@ class GoalsPanel extends PluginPanel
 			body.add(parts);
 		}
 		// Kept at its own height and, on a one-line row, level with the icon's middle: the layout above would stretch it.
-		JPanel held = new JPanel(new BorderLayout());
-		held.setOpaque(false);
+		JPanel held = clear(new BorderLayout());
 		held.setBorder(new EmptyBorder(Math.max(0, (iconSize - body.getPreferredSize().height) / 2), 0, 0, 0));
 		held.add(body, BorderLayout.NORTH);
 		p.add(held, BorderLayout.CENTER);
@@ -2293,67 +2045,46 @@ class GoalsPanel extends PluginPanel
 			p.add(new JLabel(new MarkIcon(c.chevron, Look.MUTED)), BorderLayout.EAST);
 		}
 
+		live(p, c, showGlyphs, hideGlyphs, star, pin, parts);
+		return p;
+	}
+
+	/**
+	 * What a row does under the mouse and the keyboard. It's lit while the mouse is on it, also over ★, ▣ or "Show parts"
+	 * (they take their own clicks). It takes focus (a ring shows it): Enter opens it, Shift+F10 or the menu key opens its menu.
+	 */
+	private static void live(Surface p, Card c, Runnable lit, Runnable unlit, JComponent... over)
+	{
 		p.setToolTipText(c.tooltip);
-		if (c.menu != null)
-		{
-			p.setComponentPopupMenu(c.menu);
-			inheritMenu(p);
-		}
 		if (c.click != null)
 		{
 			p.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
 			Press.onClick(p, c.click);
 		}
-		// Moving onto ★, ▣ or "Show parts" (they take their own clicks) keeps the row lit; it goes out only on leaving the row.
 		MouseAdapter hover = new MouseAdapter()
 		{
 			@Override
 			public void mouseEntered(MouseEvent e)
 			{
 				p.hover(true);
-				showGlyphs.run();
+				lit.run();
 			}
 
 			@Override
 			public void mouseExited(MouseEvent e)
 			{
-				Point at = SwingUtilities.convertPoint(e.getComponent(), e.getPoint(), p);
-				if (!p.contains(at))
+				if (!p.contains(SwingUtilities.convertPoint(e.getComponent(), e.getPoint(), p)))
 				{
 					p.hover(false);
 					if (!p.isFocusOwner())
 					{
-						hideGlyphs.run();
+						unlit.run();
 					}
 				}
 			}
 		};
 		p.addMouseListener(hover);
-		star.addMouseListener(hover);
-		pin.addMouseListener(hover);
-		if (parts != null)
-		{
-			parts.addMouseListener(hover);
-		}
-		keys(p, c, showGlyphs, hideGlyphs);
-		return p;
-	}
-
-	private static JComponent withGlyphs(JComponent what, JComponent glyphs)
-	{
-		JPanel p = new JPanel(new BorderLayout(6, 0));
-		p.setOpaque(false);
-		p.add(what, BorderLayout.CENTER);
-		if (glyphs != null)
-		{
-			p.add(glyphs, BorderLayout.EAST);
-		}
-		return p;
-	}
-
-	/** Keyboard for a row: it takes focus (a ring shows it), Enter opens it, Shift+F10 or the menu key opens its menu. */
-	private static void keys(Surface p, Card c, Runnable showGlyphs, Runnable hideGlyphs)
-	{
+		Stream.of(over).filter(Objects::nonNull).forEach(o -> o.addMouseListener(hover));
 		p.setFocusable(true);
 		p.addFocusListener(new FocusAdapter()
 		{
@@ -2361,7 +2092,7 @@ class GoalsPanel extends PluginPanel
 			public void focusGained(FocusEvent e)
 			{
 				p.focus(true);
-				showGlyphs.run();
+				lit.run();
 			}
 
 			@Override
@@ -2370,7 +2101,7 @@ class GoalsPanel extends PluginPanel
 				p.focus(false);
 				if (!p.isHovered())
 				{
-					hideGlyphs.run();
+					unlit.run();
 				}
 			}
 		});
@@ -2381,10 +2112,22 @@ class GoalsPanel extends PluginPanel
 		}
 		if (c.menu != null)
 		{
+			menu(p, c.menu);
 			p.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_F10, InputEvent.SHIFT_DOWN_MASK), "menu");
 			p.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_CONTEXT_MENU, 0), "menu");
 			p.getActionMap().put("menu", action(() -> c.menu.show(p, 12, p.getHeight())));
 		}
+	}
+
+	private static JComponent withGlyphs(JComponent what, JComponent glyphs)
+	{
+		JPanel p = clear(new BorderLayout(6, 0));
+		p.add(what, BorderLayout.CENTER);
+		if (glyphs != null)
+		{
+			p.add(glyphs, BorderLayout.EAST);
+		}
+		return p;
 	}
 
 	private static AbstractAction action(Runnable run)
@@ -2466,74 +2209,24 @@ class GoalsPanel extends PluginPanel
 			label.setIcon(skillIcon(r.skill, ICON));
 			return;
 		}
-		int id = r.fallbackItem;
-		if (r.itemId > 0)
-		{
-			id = r.itemId;
-		}
-		else if (r.item != null)
-		{
-			for (ItemPrice p : itemManager.search(r.item))
-			{
-				if (p.getName().equalsIgnoreCase(r.item))
-				{
-					id = p.getId();
-					break;
-				}
-			}
-		}
+		int id = r.itemId > 0 ? r.itemId : r.item == null ? r.fallbackItem : itemNamed(r.item, r.fallbackItem);
 		if (id > 0)
 		{
 			itemIcon(id, ICON, label::setIcon);
 		}
 	}
 
-	/** Sets what happens when a goal is put on or taken off the game screen. */
-	void onPin(Consumer<String> onPin)
-	{
-		this.onPin = onPin;
-	}
-
-	/** Sets what happens when a row's ★ is clicked: called with the row's home tab and its id. */
-	void onFavourite(BiConsumer<String, String> onFavourite)
-	{
-		this.onFavourite = onFavourite;
-	}
-
-	void onDailyDone(Consumer<String> onDailyDone)
-	{
-		this.onDailyDone = onDailyDone;
-	}
-
-	void onRegion(Consumer<String> onRegion)
-	{
-		this.onRegion = onRegion;
-	}
-
-	/** Sets what the All patches picker's Done does: called with every hidden region. */
-	void onRegionsSet(Consumer<Set<String>> onRegionsSet)
-	{
-		this.onRegionsSet = onRegionsSet;
-	}
-
-	/** Sets what hides Overview's reordering tip for good. */
-	void onHideTip(Runnable onHideTip)
-	{
-		this.onHideTip = onHideTip;
-	}
-
-	/** Overview's tip on reordering its sections, with Hide to put it away once it's been read. */
+	/** Favourites' tip on reordering its sections, with Hide to put it away once it's been read. */
 	private JComponent reorderTip()
 	{
 		JLabel hide = link("Hide", () -> {
 			lastExtras.overviewTipHidden = true;
-			onHideTip.run();
+			goals.hideOverviewTip();
 			redraw();
 		});
 		hide.setVerticalAlignment(SwingConstants.TOP);
 		hide.setToolTipText("Hide this tip");
-		JPanel p = new JPanel(new BorderLayout(8, 0));
-		p.setOpaque(false);
+		JPanel p = clear(new BorderLayout(8, 0));
 		p.setBorder(new EmptyBorder(0, 2, 0, 2));
 		p.add(new Wrap("Drag a heading, or right-click it, to change the order of these sections.", Look.SMALL, Look.MUTED,
 			ROOM - 4 - 8 - hide.getPreferredSize().width, 0), BorderLayout.CENTER);
@@ -2541,14 +2234,8 @@ class GoalsPanel extends PluginPanel
 		return p;
 	}
 
-	/** Sets what saves Overview's section order: called with every section, top to bottom. */
-	void onOverviewOrder(Consumer<List<String>> onOverviewOrder)
-	{
-		this.onOverviewOrder = onOverviewOrder;
-	}
-
 	/**
-	 * Lets an Overview heading be dragged onto another to move its section there (the target shows a gold line where it
+	 * Lets a heading in Favourites be dragged onto another to move its section there (the target shows a gold line where it
 	 * will land), and adds Move up, Move down and Reset order to its right-click menu for doing the same without a drag.
 	 */
 	private void draggable(JComponent header, String section, List<String> order)
@@ -2602,7 +2289,7 @@ class GoalsPanel extends PluginPanel
 		header.addMouseListener(drag);
 		header.addMouseMotionListener(drag);
 
-		JPopupMenu menu = header.getComponentPopupMenu() != null ? header.getComponentPopupMenu() : new JPopupMenu();
+		JPopupMenu menu = DAILIES.equals(section) ? dailiesMenu(lastExtras, null) : FARMING.equals(section) ? farmMenu(lastExtras) : new JPopupMenu();
 		if (menu.getComponentCount() > 0)
 		{
 			menu.addSeparator();
@@ -2621,8 +2308,7 @@ class GoalsPanel extends PluginPanel
 				.ifPresent(below -> setOverviewOrder(GoalLayout.move(order, section, below)));
 		}));
 		menu.add(item("Reset order", () -> setOverviewOrder(GoalLayout.overviewOrder(""))));
-		header.setComponentPopupMenu(menu);
-		inheritMenu(header);
+		menu(header, menu);
 	}
 
 	/** The section whose heading or rows are under the pointer: the last heading at or above it (the first, above them all). */
@@ -2656,21 +2342,22 @@ class GoalsPanel extends PluginPanel
 		}
 	}
 
-	/** Saves Overview's new order and shows it at once (the saved setting comes back the same). */
+	/** Saves Favourites' new order and shows it at once (the saved setting comes back the same). */
 	private void setOverviewOrder(List<String> order)
 	{
 		lastExtras.overviewOrder.clear();
 		lastExtras.overviewOrder.addAll(order);
-		onOverviewOrder.accept(order);
+		goals.setOverviewOrder(order);
 		SwingUtilities.invokeLater(this::redraw);
 	}
 
-	void onFavouritesSet(BiConsumer<String, List<String>> onFavouritesSet)
+	/* The right-click menu works anywhere on the row, labels included. */
+	private static void menu(JComponent row, JPopupMenu menu)
 	{
-		this.onFavouritesSet = onFavouritesSet;
+		row.setComponentPopupMenu(menu);
+		inheritMenu(row);
 	}
 
-	/* The right-click menu works anywhere on the row, labels included. */
 	private static void inheritMenu(Container c)
 	{
 		for (Component k : c.getComponents())
@@ -2876,16 +2563,11 @@ class GoalsPanel extends PluginPanel
 	}
 
 	/** One of the drawn marks as an icon: a ✓ before a value, a section's fold sign, a row's ›. */
+	@RequiredArgsConstructor
 	private static final class MarkIcon implements Icon
 	{
 		private final Look.Mark mark;
 		private final Color colour;
-
-		MarkIcon(Look.Mark mark, Color colour)
-		{
-			this.mark = mark;
-			this.colour = colour;
-		}
 
 		@Override
 		public int getIconWidth()
@@ -2910,7 +2592,7 @@ class GoalsPanel extends PluginPanel
 	}
 
 	/**
-	 * The Bingo tab's picture: a small chequerboard, gold and cream squares, drawn here (there's no board item in the
+	 * The Bingo page's picture: a small chequerboard, gold and cream squares, drawn here (there's no board item in the
 	 * game, and the Games Room logo is a website picture, not one the client has). An image, so the tab can dim it.
 	 */
 	static BufferedImage chequerboard(int size)
@@ -2943,6 +2625,9 @@ class GoalsPanel extends PluginPanel
 		IconSlot(int size)
 		{
 			this.size = size;
+			setPreferredSize(new Dimension(size, size));
+			setHorizontalAlignment(CENTER);
+			setVerticalAlignment(TOP);
 		}
 
 		@Override
@@ -2990,16 +2675,11 @@ class GoalsPanel extends PluginPanel
 	}
 
 	/** ★ or ▣ at 14px: orange when on, grey when off. Drawn rather than typed, as the RuneScape fonts have neither. */
+	@AllArgsConstructor
 	private static final class Glyph implements Icon
 	{
 		private final boolean star;
 		boolean on;
-
-		Glyph(boolean star, boolean on)
-		{
-			this.star = star;
-			this.on = on;
-		}
 
 		@Override
 		public int getIconWidth()

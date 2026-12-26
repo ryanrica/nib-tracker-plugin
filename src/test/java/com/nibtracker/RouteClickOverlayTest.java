@@ -12,6 +12,7 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import net.runelite.api.Client;
 import net.runelite.api.GameObject;
 import net.runelite.api.IndexedObjectSet;
@@ -111,7 +112,12 @@ public class RouteClickOverlayTest
 	private List<String> look(RouteClick... clicks)
 	{
 		overlay.look(Arrays.asList(clicks));
-		return overlay.outlined();
+		return outlined();
+	}
+
+	private List<String> outlined()
+	{
+		return overlay.found.stream().filter(overlay::still).map(f -> (f.npc != null ? "npc " : "object " + f.object.getId() + " ") + f.option).collect(Collectors.toList());
 	}
 
 	private static final RouteClick TORFINN = new RouteClick("Torfinn", "Ungael", DOCK, "Right-click Torfinn, then Ungael");
@@ -139,7 +145,7 @@ public class RouteClickOverlayTest
 		npc("Torfinn", 2641, 3697, "Talk-to", "Ungael");
 		look(TORFINN);
 		npcs.clear(); // the boat has left
-		assertEquals(Collections.emptyList(), overlay.outlined());
+		assertEquals(Collections.emptyList(), outlined());
 		assertNull(overlay.render(null));
 	}
 

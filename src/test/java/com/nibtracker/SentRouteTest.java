@@ -88,15 +88,16 @@ public class SentRouteTest
 	})
 	{
 		@Override
-		void box(String name, String left, List<RouteSteps.Line> lines)
+		void hide()
 		{
-			box = name == null ? null : name + " " + left + " " + lines;
+			box = null;
 		}
 
 		@Override
-		void box(String name, String stop, String count, List<RouteSteps.Line> lines, String after)
+		void box(RouteProgress at, String left, List<RouteSteps.Line> lines, String after)
 		{
-			box = name + " | " + stop + " " + count + " | " + lines.stream().map(l -> l.text + (l.done ? " (done)" : l.now ? " (now)" : "")).collect(Collectors.joining(" | ")) + " | " + after;
+			box = at.run == null ? at.place + " " + left + " " + lines
+				: at.run + " | " + at.place + " " + at.done + " of " + at.total + " done | " + lines.stream().map(l -> l.text + (l.done ? " (done)" : l.now ? " (now)" : "")).collect(Collectors.joining(" | ")) + " | " + after;
 		}
 
 		@Override

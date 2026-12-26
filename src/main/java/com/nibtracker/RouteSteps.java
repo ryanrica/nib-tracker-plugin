@@ -6,6 +6,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import lombok.RequiredArgsConstructor;
 import net.runelite.api.coords.WorldPoint;
 
 /**
@@ -13,9 +14,11 @@ import net.runelite.api.coords.WorldPoint;
  * from where it lands. Of the website's teleports it names the first one the player carries, as a map plugin would use, or
  * all of them when none is carried.
  */
+@RequiredArgsConstructor
 class RouteSteps
 {
 	/** One teleport the website knows: what it's called, where it lands, and what to do from there. */
+	@RequiredArgsConstructor
 	static final class Way
 	{
 		final String name;
@@ -26,11 +29,10 @@ class RouteSteps
 		/* Whether it lands past the way in. */
 		boolean inside;
 
-		Way(String name, WorldPoint land, List<String> steps)
+		/** Whether someone here has just used it, or near enough. */
+		boolean landed(WorldPoint me)
 		{
-			this.name = name;
-			this.land = land;
-			this.steps = Collections.unmodifiableList(steps);
+			return me.distanceTo(land) <= LANDED;
 		}
 	}
 
@@ -41,18 +43,12 @@ class RouteSteps
 	}
 
 	/** A line of the box: done ones are dimmed, and the one to do now stands out. */
+	@RequiredArgsConstructor
 	static final class Line
 	{
 		final String text;
 		final boolean done;
 		final boolean now;
-
-		Line(String text, boolean done, boolean now)
-		{
-			this.text = text;
-			this.done = done;
-			this.now = now;
-		}
 
 		@Override
 		public String toString()
@@ -65,15 +61,19 @@ class RouteSteps
 	private static final int LANDED = 20;
 	/* Further than this isn't a walk: another part of the map, or underground. */
 	private static final int FAR = 500;
-	/* Close enough to something to be using it, and further in a tick than anyone runs. */
-	private static final int BY = 5, STEP = 4;
+	/* Close enough to something to be using it. */
+	private static final int BY = 5;
+	/* Further in a tick than anyone runs, so a teleport, a door, a boat or a cave took them. */
+	private static final int STEP = 4;
 
 	private static final List<String> RING_STAFFS = Arrays.asList("dramen staff", "lunar staff");
 
 	final String name;
 	private final WorldPoint to;
 	private final List<Way> ways;
+	/* What to click once there. */
 	private final List<RouteClick> clicks;
+	/* What to do when the website has no steps for the place. */
 	private final String unknown;
 	/* A farm run's stop: the website picked its one teleport, so it's named whether or not RuneLite sees it carried, and unnumbered. */
 	boolean picked;
@@ -83,14 +83,9 @@ class RouteSteps
 	private boolean by;
 	private WorldPoint last;
 
-	/** {@code clicks} is what to click once there, and {@code follow} what to do when the website has no steps for the place. */
-	RouteSteps(String name, WorldPoint to, List<Way> ways, List<RouteClick> clicks, String follow)
+	static boolean jumped(WorldPoint was, WorldPoint me)
 	{
-		this.clicks = clicks;
-		this.name = name;
-		this.to = to;
-		this.ways = ways;
-		unknown = follow;
+		return was != null && me.distanceTo(was) > STEP;
 	}
 
 	/** The steps for a player standing at {@code me} with these items on them. Called once a tick, to follow them along the way. */
@@ -144,8 +139,8 @@ class RouteSteps
 	{
 		WorldPoint was = last;
 		last = me;
-		boolean jumped = was != null && me.distanceTo(was) > STEP;
-		Way here = ways.stream().filter(w -> me.distanceTo(w.land) <= LANDED).findFirst().orElse(null);
+		boolean jumped = jumped(was, me);
+		Way here = ways.stream().filter(w -> w.landed(me)).findFirst().orElse(null);
 		boolean used = jumped && landed != null && next < landed.clicks.size() && was.distanceTo(landed.clicks.get(next).at) <= BY;
 		/* Another teleport, or one that takes them away again, starts the steps over. */
 		if (landed != null && jumped && !used && (here != null || me.distanceTo2D(to) > was.distanceTo2D(to)))

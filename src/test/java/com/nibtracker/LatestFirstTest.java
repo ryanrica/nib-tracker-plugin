@@ -13,7 +13,7 @@ import org.junit.Test;
 public class LatestFirstTest
 {
 	private static final long NOW = 1_800_000_000L;
-	private final LatestFirst latest = new LatestFirst();
+	private LatestFirst latest = new LatestFirst(null);
 
 	private void look(String id, String measure, LatestFirst.Kind kind, long now)
 	{
@@ -36,7 +36,6 @@ public class LatestFirstTest
 	@Test
 	public void theGoalThatMovedLastComesFirst()
 	{
-		latest.load(null);
 		look("a", "1", LatestFirst.Kind.STEP, NOW);
 		look("b", "1", LatestFirst.Kind.STEP, NOW);
 		look("c", "1", LatestFirst.Kind.STEP, NOW);
@@ -93,7 +92,7 @@ public class LatestFirstTest
 		assertNull("same order, a moment later", latest.save(NOW + 10));
 		look("b", "2", LatestFirst.Kind.STEP, NOW + 15);
 		String saved = latest.save(NOW + 15);
-		latest.load(saved);
+		latest = new LatestFirst(saved);
 		assertNull(latest.save(NOW + 20));
 		assertEquals("b a c", sorted(Collections.emptySet(), "a", "b", "c"));
 	}
@@ -101,7 +100,7 @@ public class LatestFirstTest
 	@Test
 	public void aSavedValueThatMakesNoSenseIsLeftOut()
 	{
-		latest.load("a\tnot a time\n\nb\t" + NOW + "\nc");
+		latest = new LatestFirst("a\tnot a time\n\nb\t" + NOW + "\nc");
 		assertEquals("b c a", sorted(Collections.emptySet(), "a", "b", "c"));
 	}
 }

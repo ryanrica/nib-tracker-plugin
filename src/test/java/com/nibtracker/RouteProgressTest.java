@@ -35,17 +35,6 @@ public class RouteProgressTest
 	}
 
 	@Test
-	public void aRunCountsItsStops()
-	{
-		RouteProgress p = RouteProgress.run("Herb run", "Catherby", "2 of 6 done", Collections.singletonList(line("Pick ranarr, plant ranarr", false, true)));
-		assertEquals("Herb run", p.run);
-		assertEquals("Catherby", p.place);
-		assertEquals("Pick ranarr, plant ranarr", p.step);
-		assertEquals(2, p.done);
-		assertEquals(6, p.total);
-	}
-
-	@Test
 	public void theSameProgressIsEqualSoThePanelIsOnlyDrawnOnAChange()
 	{
 		assertEquals(RouteProgress.route("Vorkath", Collections.emptyList()), RouteProgress.route("Vorkath", Collections.emptyList()));

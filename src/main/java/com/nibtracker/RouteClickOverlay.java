@@ -7,12 +7,12 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.inject.Inject;
 import javax.inject.Singleton;
+import lombok.RequiredArgsConstructor;
 import net.runelite.api.Client;
 import net.runelite.api.Constants;
 import net.runelite.api.NPC;
@@ -30,7 +30,6 @@ import net.runelite.client.ui.overlay.OverlayLayer;
 import net.runelite.client.ui.overlay.OverlayPosition;
 import net.runelite.client.ui.overlay.OverlayUtil;
 import net.runelite.client.ui.overlay.outline.ModelOutlineRenderer;
-import net.runelite.client.util.Text;
 
 /**
  * An outline round what to click next on the way to a place from the website, with the option to pick over it. It only
@@ -44,23 +43,18 @@ class RouteClickOverlay extends Overlay
 	/* How far from the player to look, and round the website's tile: an object covers more than one, and people wander. */
 	private static final int VIEW = 25, ROUND = 3, WANDER = 8;
 
-	private static final class Found
+	/** What's outlined: someone or something, and the option to pick. */
+	@RequiredArgsConstructor
+	static final class Found
 	{
 		final NPC npc;
 		final TileObject object;
 		final String option;
-
-		Found(NPC npc, TileObject object, String option)
-		{
-			this.npc = npc;
-			this.object = object;
-			this.option = option;
-		}
 	}
 
 	private final Client client;
 	private final ModelOutlineRenderer outlines;
-	private List<Found> found = Collections.emptyList();
+	List<Found> found = Collections.emptyList();
 
 	@Inject
 	RouteClickOverlay(Client client, ModelOutlineRenderer outlines)
@@ -103,19 +97,13 @@ class RouteClickOverlay extends Overlay
 	{
 		return client.getTopLevelWorldView().npcs().stream()
 			.filter(n -> n != null && n.getName() != null)
-			.filter(n -> names.stream().anyMatch(want -> want.equalsIgnoreCase(Text.removeTags(n.getName()).replace('\u00a0', ' '))))
+			.filter(n -> names.stream().anyMatch(want -> RouteClick.plain(want).equals(RouteClick.plain(n.getName()))))
 			.map(n -> WorldPoint.fromLocalInstance(client, n.getLocalLocation()))
 			.findFirst().orElse(null);
 	}
 
-	/** What's outlined now, for the tests. */
-	List<String> outlined()
-	{
-		return found.stream().filter(this::still).map(f -> (f.npc != null ? "npc " : "object " + f.object.getId() + " ") + f.option).collect(Collectors.toList());
-	}
-
 	/** Whether it can be drawn: someone can leave, or the map change, between two looks, and drawing them then fails. */
-	private boolean still(Found f)
+	boolean still(Found f)
 	{
 		return f.npc == null || client.getTopLevelWorldView().npcs().byIndex(f.npc.getIndex()) == f.npc;
 	}
@@ -167,11 +155,9 @@ class RouteClickOverlay extends Overlay
 
 	private static List<TileObject> objects(Tile t)
 	{
-		List<TileObject> out = new ArrayList<>();
-		Stream.concat(Stream.of(t.getGameObjects()), Stream.of(t.getWallObject(), t.getDecorativeObject(), t.getGroundObject()))
+		return Stream.<TileObject>concat(Stream.of(t.getGameObjects()), Stream.of(t.getWallObject(), t.getDecorativeObject(), t.getGroundObject()))
 			.filter(Objects::nonNull)
-			.forEach(out::add);
-		return out;
+			.collect(Collectors.toList());
 	}
 
 	/** What an object is right now: some change with the player's quests. */
@@ -184,7 +170,7 @@ class RouteClickOverlay extends Overlay
 	/** The option to pick as the game writes it, or null when it isn't there (Torfinn's Ungael, before the first trip). */
 	private static String option(RouteClick c, String[] actions)
 	{
-		return Stream.of(actions).filter(Objects::nonNull).filter(a -> a.toLowerCase(Locale.ROOT).equals(c.option)).findFirst().orElse(null);
+		return Stream.of(actions).filter(Objects::nonNull).filter(a -> RouteClick.plain(a).equals(c.option)).findFirst().orElse(null);
 	}
 
 	@Override

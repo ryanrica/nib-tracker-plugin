@@ -281,12 +281,13 @@ public class SentRunTest
 			stop("Falador", FALADOR, null, "tree", "Tree: check", "Tree run")));
 	}
 
+	private static final List<RouteSteps.Line> PICK = Collections.singletonList(new RouteSteps.Line("Pick", false, true));
+
 	@Test
 	public void saysOnceWhenAPartIsDone()
 	{
 		SentRun r = herbsThenTrees();
-		assertEquals("Herb run", r.title());
-		assertEquals("0 of 2 done", r.partCount());
+		assertEquals("RouteProgress(run=Herb run, place=Catherby, step=Pick, done=0, total=2)", r.progress(PICK).toString());
 		assertEquals("0 of 3 done", r.count());
 		r.skip();
 		assertNull(r.partDone());
@@ -294,8 +295,7 @@ public class SentRunTest
 		r.skip();
 		assertEquals("Herb run done. Next: Tree run, Falador.", r.partDone());
 		assertNull(r.partDone());
-		assertEquals("Tree run", r.title());
-		assertEquals("0 of 1 done", r.partCount());
+		assertEquals("RouteProgress(run=Tree run, place=Falador, step=Pick, done=0, total=1)", r.progress(PICK).toString());
 		SentRun again = herbsThenTrees();
 		again.resume(r.saved());
 		assertNull(again.partDone());

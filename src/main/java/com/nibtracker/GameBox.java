@@ -6,7 +6,6 @@ import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.geom.Rectangle2D;
-import java.util.ArrayList;
 import java.util.List;
 import net.runelite.client.ui.FontManager;
 
@@ -61,17 +60,20 @@ final class GameBox
 
 	static void box(Graphics2D g, int x, int y, int w, int h)
 	{
-		Object before = g.getRenderingHint(RenderingHints.KEY_ANTIALIASING);
-		g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-		Look.box(g, x, y, w, h, 5, BACK, EDGE);
-		g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, before == null ? RenderingHints.VALUE_ANTIALIAS_DEFAULT : before);
+		smooth(g, () -> Look.box(g, x, y, w, h, 5, BACK, EDGE));
 	}
 
 	static void tick(Graphics2D g, int x, int y)
 	{
+		smooth(g, () -> Look.mark(g, Look.Mark.DONE, x, y, Look.GOOD));
+	}
+
+	/* The shapes with soft edges; the game's own font stays sharp. */
+	private static void smooth(Graphics2D g, Runnable draw)
+	{
 		Object before = g.getRenderingHint(RenderingHints.KEY_ANTIALIASING);
 		g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-		Look.mark(g, Look.Mark.DONE, x, y, Look.GOOD);
+		draw.run();
 		g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, before == null ? RenderingHints.VALUE_ANTIALIAS_DEFAULT : before);
 	}
 
@@ -86,37 +88,12 @@ final class GameBox
 	/** Text cut to fit a width, ending ".." when it's cut. */
 	static String fit(FontMetrics fm, String text, int width)
 	{
-		if (fm.stringWidth(text) <= width)
-		{
-			return text;
-		}
-		String t = text;
-		while (t.length() > 1 && fm.stringWidth(t + "..") > width)
-		{
-			t = t.substring(0, t.length() - 1);
-		}
-		return t.trim() + "..";
+		return Look.cut(fm::stringWidth, text, width, "..");
 	}
 
 	static List<String> wrap(FontMetrics fm, String text, int width)
 	{
-		List<String> out = new ArrayList<>();
-		String line = "";
-		for (String word : text.split(" "))
-		{
-			String tried = line.isEmpty() ? word : line + " " + word;
-			if (!line.isEmpty() && fm.stringWidth(tried) > width)
-			{
-				out.add(line);
-				line = word;
-			}
-			else
-			{
-				line = tried;
-			}
-		}
-		out.add(line);
-		return out;
+		return Look.wrap(fm::stringWidth, text, width);
 	}
 
 	static void bar(Graphics2D g, int x, int y, int w, double value)
@@ -128,14 +105,8 @@ final class GameBox
 	}
 
 	/** One piece for each step or stop: those behind you in green, the one you're on, and the rest. */
-	static void pieces(Graphics2D g, int x, int y, int w, int done, int total)
+	static void pieces(Graphics2D g, int x, int y, int w, RouteProgress at)
 	{
-		int gap = total > 20 ? 1 : 3;
-		double each = (w - gap * (total - 1)) / (double) total;
-		for (int i = 0; i < total; i++)
-		{
-			g.setColor(i < done ? Look.GOOD : i == done ? Look.FLAME : TRACK);
-			g.fill(new Rectangle2D.Double(x + i * (each + gap), y, each, BAR));
-		}
+		Look.pieces(g, x, y, w, BAR, 0, TRACK, at);
 	}
 }
