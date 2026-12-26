@@ -406,7 +406,7 @@ public class SiteSendsTest
 		answer = reply();
 		sends.login();
 		assertFalse(panel, panel.contains("vorkath ranged") || panel.contains("tag tabs"));
-		sends.check();
+		sends.check(null);
 		assertEquals(Arrays.asList("s1", "b1"), asked.get(1));
 	}
 
