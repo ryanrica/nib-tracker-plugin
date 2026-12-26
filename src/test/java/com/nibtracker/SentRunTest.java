@@ -319,4 +319,23 @@ public class SentRunTest
 		assertTrue(r.over());
 		assertNull(r.partDone());
 	}
+
+	@Test
+	public void aSavedRunLeavesOutWhatIsStillGrowing()
+	{
+		patch("Catherby", "herb", "growing");
+		patch("Ardougne", "herb", "dead");
+		run.trim(farm, NOW);
+		assertEquals("Ardougne", run.stop().name);
+		assertEquals("0 of 2 done", run.count());
+		run.skip();
+		assertEquals("Falador", run.stop().name);
+		SentRun again = new SentRun("a1", "Herb run", run.stops);
+		assertTrue(again.resume(run.saved()));
+		assertEquals("Falador", again.stop().name);
+		patch("Ardougne", "herb", "growing");
+		patch("Falador", "tree", "growing");
+		again.trim(farm, NOW);
+		assertTrue(again.over());
+	}
 }

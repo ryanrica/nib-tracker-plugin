@@ -12,6 +12,7 @@ import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.GridBagLayout;
 import java.awt.GridLayout;
 import java.awt.Insets;
 import java.awt.LayoutManager;
@@ -150,6 +151,8 @@ class GoalsPanel extends PluginPanel
 		int iconSize = ICON;
 		/* A › on the right when it opens a page, or whether it's folded; null for neither. */
 		Look.Mark chevron;
+		/* A play button in its place, and what it does. */
+		Runnable play;
 		/* No tile of its own: it sits on a card. */
 		boolean bare;
 	}
@@ -238,7 +241,9 @@ class GoalsPanel extends PluginPanel
 	/* What was sent from the website, or null while that's switched off (see showSends). */
 	private SiteSends.Shown sent;
 	/* What clicking does with what was sent (see onSends). */
-	Runnable checkSends, clearRoute, openSetup, openBank;
+	Runnable clearRoute, openSetup, openBank;
+	/* Looks for what was just sent, or starts the saved run with that id. */
+	private Consumer<String> checkSends;
 	private final JPanel list = new JPanel(new DynamicGridLayout(0, 1, 0, 4));
 
 	private String lastTitle;
@@ -339,6 +344,19 @@ class GoalsPanel extends PluginPanel
 		open(RUN);
 	}
 
+	/** Whether a run can be started here: one saved on the website, with what it sends turned on. */
+	boolean starts(PatchGroups.Group g)
+	{
+		return g.saved && sent != null;
+	}
+
+	/** Goes back to the first page, which shows how far along it is. */
+	void startRun(PatchGroups.Group g)
+	{
+		open(HOME);
+		checkSends.accept(g.key);
+	}
+
 	boolean underMouse()
 	{
 		return isShowing() && getMousePosition(true) != null;
@@ -370,7 +388,7 @@ class GoalsPanel extends PluginPanel
 			JPanel marks = clear(new GridLayout(1, 0));
 			if (sent != null)
 			{
-				marks.add(markButton(Look.Mark.SYNC, "Look for a place, farm run or gear setup you just sent", checkSends));
+				marks.add(markButton(Look.Mark.SYNC, "Look for a place, farm run or gear setup you just sent", () -> checkSends.accept(null)));
 			}
 			marks.add(markButton(Look.Mark.SITE, "Open Nib Tracker", () -> LinkBrowser.browse(NibTrackerApi.SITE)));
 			add(marks, BorderLayout.EAST);
@@ -406,7 +424,7 @@ class GoalsPanel extends PluginPanel
 		return p;
 	}
 
-	void onSends(Runnable check, Runnable clearRoute, Runnable openSetup, Runnable openBank)
+	void onSends(Consumer<String> check, Runnable clearRoute, Runnable openSetup, Runnable openBank)
 	{
 		checkSends = check;
 		this.clearRoute = clearRoute;
@@ -639,8 +657,13 @@ class GoalsPanel extends PluginPanel
 	/** One farm run's patches, ready first, each kind under its own heading. */
 	private void runView(Extras extras)
 	{
-		List<PatchView> ps = only(extras.patches, p -> runKey.equals(p.run));
+		PatchGroups.Group run = extras.farmRuns.stream().filter(g -> runKey.equals(g.key)).findFirst().orElse(null);
+		List<PatchView> ps = only(extras.patches, p -> run != null && run.patches.contains(p.id));
 		list.add(head(runName, null, null));
+		if (run != null && starts(run))
+		{
+			list.add(Press.main("Start run", () -> startRun(run)));
+		}
 		if (ps.isEmpty())
 		{
 			list.add(note("Nothing planted for this run now."));
@@ -801,6 +824,8 @@ class GoalsPanel extends PluginPanel
 		final List<Routines.Board> boards = new ArrayList<>();
 		/* The patches as the runs they're done in, and the open goals' ids (the Slayer task's too), the latest to move first. */
 		final List<PatchGroups.Group> farmGroups = new ArrayList<>();
+		/* The same with the runs saved on the website in place of the kinds they're made of. */
+		final List<PatchGroups.Group> farmRuns = new ArrayList<>();
 		final List<String> latest = new ArrayList<>();
 	}
 
@@ -959,7 +984,6 @@ class GoalsPanel extends PluginPanel
 		String id = "";
 		String name = "";
 		String kind = "";
-		String run = "";
 		String state = "";
 		double progress = -1;
 		boolean attention;
@@ -1994,7 +2018,7 @@ class GoalsPanel extends PluginPanel
 		boolean hasGlyphs = c.favTab != null || c.pinId != null;
 
 		JLabel value = value(c.value, c.valueColour, c.check);
-		int text = child ? CHILD_TEXT : TEXT + ICON - iconSize - (c.chevron != null ? 21 : 0), valueWidth = value.getPreferredSize().width;
+		int text = child ? CHILD_TEXT : TEXT + ICON - iconSize - (c.play != null ? 37 : c.chevron != null ? 21 : 0), valueWidth = value.getPreferredSize().width;
 		// A long value (a timer's "Resets in 14h 3m"), or a yes/no goal's "In progress" with nothing under it, goes on the
 		// next line, so the title has the row's whole width.
 		boolean below = !c.value.isEmpty() && (valueWidth > WIDE_VALUE || c.sub.isEmpty() && c.progress < 0 && hasGlyphs);
@@ -2040,12 +2064,19 @@ class GoalsPanel extends PluginPanel
 		held.setBorder(new EmptyBorder(Math.max(0, (iconSize - body.getPreferredSize().height) / 2), 0, 0, 0));
 		held.add(body, BorderLayout.NORTH);
 		p.add(held, BorderLayout.CENTER);
-		if (c.chevron != null)
+		Press play = c.play == null ? null : Press.play(c.play);
+		if (play != null)
+		{
+			JPanel middle = clear(new GridBagLayout());
+			middle.add(play);
+			p.add(middle, BorderLayout.EAST);
+		}
+		else if (c.chevron != null)
 		{
 			p.add(new JLabel(new MarkIcon(c.chevron, Look.MUTED)), BorderLayout.EAST);
 		}
 
-		live(p, c, showGlyphs, hideGlyphs, star, pin, parts);
+		live(p, c, showGlyphs, hideGlyphs, star, pin, parts, play);
 		return p;
 	}
 

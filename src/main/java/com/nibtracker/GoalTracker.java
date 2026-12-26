@@ -120,6 +120,8 @@ class GoalTracker
 	private List<Routines.Patch> feedFarm = Collections.emptyList();
 	/* The one run over every kind of patch, stop by stop, with each stop's teleports (see Routines.Stop). */
 	private List<Routines.Stop> feedRoute = Collections.emptyList();
+	/* The farm runs saved on the website. */
+	private List<Routines.Run> feedRuns = Collections.emptyList();
 	/* The player's live bingo boards, for the panel's Bingo tab. */
 	private List<Routines.Board> feedBingo = Collections.emptyList();
 	/* The patches shown: worked out here from Time Tracking, with the feed's travel and run order (see farmRows). */
@@ -355,6 +357,7 @@ class GoalTracker
 			}
 			feedFarm = Routines.farm(settings.get("farm"));
 			feedRoute = Routines.route(settings.get("route"));
+			feedRuns = Routines.runs(settings.get("runs"));
 			feedBingo = Routines.bingo(settings.get("bingo"));
 			JsonElement aliases = settings.get("kcAliases");
 			if (aliases != null && aliases.isJsonObject())
@@ -647,6 +650,7 @@ class GoalTracker
 		}
 
 		x.farmGroups.addAll(PatchGroups.of(farm, now));
+		x.farmRuns.addAll(PatchGroups.of(farm, feedRuns, now));
 		Set<String> hidden = hiddenRegions();
 		Map<String, List<Routines.Patch>> byRegion = new LinkedHashMap<>();
 		for (Routines.Patch p : farm)
@@ -685,7 +689,6 @@ class GoalTracker
 				v.id = p.id();
 				v.name = p.name;
 				v.kind = p.kind;
-				v.run = PatchGroups.key(p);
 				v.state = p.state;
 				v.progress = isReady ? 1 : p.progress;
 				v.attention = p.needsAttention();

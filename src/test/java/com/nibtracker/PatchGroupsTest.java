@@ -2,6 +2,7 @@ package com.nibtracker;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
+import com.google.gson.JsonParser;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -64,5 +65,19 @@ public class PatchGroupsTest
 	{
 		assertEquals("herb", PatchGroups.key(patch("", "herb", "Herbs", "ready", 0)));
 		assertEquals("Herbs 1/1", names(PatchGroups.of(Collections.singletonList(patch("", "herb", "Herbs", "ready", 0)), NOW)));
+	}
+
+	@Test
+	public void savedRunsComeWithWhatIsInNoneOfThem()
+	{
+		List<Routines.Run> saved = Routines.runs(new JsonParser().parse("[{'id':'Nib/r1','name':'Morning','at':[{'r':'Catherby','k':'tree'},{'r':'Catherby','k':'herb'}]},"
+			+ "{'id':'Nib/r2','name':'Vines','at':[{'r':'Hosidius','k':'grape'}]},{'id':'Nib/r3','name':'Nothing','at':[]}]"));
+		List<PatchGroups.Group> all = PatchGroups.of(Arrays.asList(
+			patch("tree", "tree", "Trees", "growing", NOW + 22 * MIN),
+			patch("herb", "herb", "Herbs", "ready", 0),
+			patch("herb", "allotment", "Allotments", "ready", 0)), saved, NOW);
+		assertEquals("Allotments 1/1; Morning 1/2; Vines ", names(all));
+		assertEquals(Arrays.asList(false, true, true), all.stream().map(g -> g.saved).collect(Collectors.toList()));
+		assertEquals(2, all.get(1).patches.size());
 	}
 }

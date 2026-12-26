@@ -39,8 +39,8 @@ class SentRun
 	private static final int STAYED = 5, SETTLE = 3, PAYING = 25;
 	private static final int BIRD_HOUSES = 4;
 	/* What became of a stop. LATER was left as it was in its turn, so it comes once more after the others; SKIPPED isn't
-	   coming again. */
-	private static final char TO_DO = '0', DONE = '1', SKIPPED = '2', LATER = '3';
+	   coming again. OUT was never on it: everything there was growing when the run started. */
+	private static final char TO_DO = '0', DONE = '1', SKIPPED = '2', LATER = '3', OUT = '4';
 
 	final String id;
 	final String name;
@@ -69,14 +69,26 @@ class SentRun
 		go(0);
 	}
 
-	/** Carries on where it was, from what {@link #saved} gave; another run's is ignored. */
-	void resume(String saved)
+	/** Carries on where it was, from what {@link #saved} gave. False for another run's, which is ignored. */
+	boolean resume(String saved)
 	{
 		if (saved == null || !saved.startsWith(id + ":") || saved.length() != id.length() + 1 + state.length)
 		{
-			return;
+			return false;
 		}
 		saved.getChars(id.length() + 1, saved.length(), state, 0);
+		go(next(-1));
+		partDone = null;
+		return true;
+	}
+
+	/** Leaves out the stops where everything is still growing. */
+	void trim(List<Routines.Patch> farm, long now)
+	{
+		for (int i = 0; i < state.length; i++)
+		{
+			state[i] = stops.get(i).patches.stream().allMatch(p -> planted(p, farm, now)) ? OUT : state[i];
+		}
 		go(next(-1));
 		partDone = null;
 	}
@@ -181,7 +193,7 @@ class SentRun
 
 	private boolean over(int stop)
 	{
-		return state[stop] == DONE || state[stop] == SKIPPED;
+		return state[stop] != TO_DO && state[stop] != LATER;
 	}
 
 	/** Once a tick: where the player is, where they were a tick ago (either may be null), and every patch RuneLite knows. */
@@ -265,7 +277,8 @@ class SentRun
 		return out.toString();
 	}
 
-	private static boolean of(String[] patch, Routines.Patch p)
+	/** Whether a patch is {@code patch}, a {region, kind} from the website. */
+	static boolean of(String[] patch, Routines.Patch p)
 	{
 		return patch[0].equals(p.region) && kind(patch[1]).equals(kind(p.kind));
 	}
@@ -324,7 +337,7 @@ class SentRun
 	/** How far the run is, as "2 of 6 done". */
 	String count()
 	{
-		return done(null) + " of " + stops.size() + " done";
+		return done(null) + " of " + on(null).count() + " done";
 	}
 
 	/** How far the part of the run this stop is on is, or the run itself when it's all one. */
@@ -342,7 +355,7 @@ class SentRun
 	/* The stops on a part of the run, or all of them for null. */
 	private IntStream on(String part)
 	{
-		return IntStream.range(0, state.length).filter(i -> part == null || part.equals(stops.get(i).part));
+		return IntStream.range(0, state.length).filter(i -> state[i] != OUT && (part == null || part.equals(stops.get(i).part)));
 	}
 
 	/** "Herb run done. Next: Tree run, Lumbridge.", once when a part of the run is finished; null the rest of the time. */

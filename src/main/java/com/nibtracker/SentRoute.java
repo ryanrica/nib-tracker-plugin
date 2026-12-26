@@ -105,6 +105,12 @@ class SentRoute
 		return goStop();
 	}
 
+	/** Leaves out the run's stops with nothing to do now. */
+	void trim(SentRun run)
+	{
+		run.trim(farm.get(), now());
+	}
+
 	private boolean goStop()
 	{
 		SentRun.Stop s = run.stop();

@@ -3,9 +3,11 @@ package com.nibtracker;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 
@@ -27,11 +29,17 @@ final class PatchGroups
 		/* "22m" until the first is ready, or what to say with no timer (Growing); empty once one is ready. */
 		String wait = "";
 		int itemId;
+		/* Saved on the website, so it can be started from here. */
+		boolean saved;
+		/* Its patches' ids. */
+		final Set<String> patches = new HashSet<>();
 		private long soonest;
 	}
 
 	/* Always being filled or emptied, and on the way of every herb run: not a run of its own. */
 	private static final String COMPOST = "compost";
+
+	private static final Comparator<Group> READY_FIRST = Comparator.comparing((Group g) -> g.ready == 0).thenComparing(g -> g.soonest).thenComparing(g -> g.name);
 
 	private PatchGroups()
 	{
@@ -41,6 +49,24 @@ final class PatchGroups
 	static String key(Routines.Patch p)
 	{
 		return !p.run.isEmpty() ? p.run : !p.kind.isEmpty() ? p.kind : p.kindLabel;
+	}
+
+	/** The runs saved on the website, and what's in none of them by kind: ready ones first, then the soonest. */
+	static List<Group> of(Collection<Routines.Patch> farm, List<Routines.Run> saved, long now)
+	{
+		List<Routines.Patch> rest = new ArrayList<>(farm);
+		List<Group> out = new ArrayList<>();
+		for (Routines.Run r : saved)
+		{
+			List<Routines.Patch> ps = farm.stream().filter(p -> r.patches.stream().anyMatch(q -> SentRun.of(q, p))).collect(Collectors.toList());
+			Group g = group(r.id, r.name, r.patches.get(0)[1], ps, now);
+			g.saved = true;
+			out.add(g);
+			rest.removeAll(ps);
+		}
+		out.addAll(of(rest, now));
+		out.sort(READY_FIRST);
+		return out;
 	}
 
 	/** Every run with something planted: ready ones first, then the soonest. */
@@ -58,29 +84,35 @@ final class PatchGroups
 		for (Map.Entry<String, List<Routines.Patch>> e : byRun.entrySet())
 		{
 			List<Routines.Patch> ps = e.getValue();
-			Group g = new Group(e.getKey(), name(e.getKey(), ps));
-			for (Routines.Patch p : ps)
+			Group g = group(e.getKey(), name(e.getKey(), ps), e.getKey(), ps, now);
+			if (g.total + g.attention > 0)
 			{
-				g.total += FarmRows.growing(p) ? 1 : 0;
-				g.ready += FarmRows.ready(p, now) ? 1 : 0;
-				g.attention += p.needsAttention() ? 1 : 0;
+				out.add(g);
 			}
-			if (g.total + g.attention == 0)
-			{
-				continue;
-			}
-			g.soonest = FarmRows.soonest(ps, now);
-			Routines.Patch next = FarmRows.next(ps, now);
-			g.wait = g.ready > 0 ? "" : next == null ? FarmRows.idle(ps) : Routines.left(next.readyAt - now);
-			// The picture is of the run's own kind (a herb, not the allotment beside it), whichever is ready first.
-			g.itemId = ps.stream().filter(p -> p.itemId > 0)
-				.min(Comparator.comparing((Routines.Patch p) -> !p.kind.equals(e.getKey())).thenComparing(p -> !FarmRows.growing(p))
-					.thenComparing(p -> FarmRows.soonest(p, now)))
-				.map(p -> p.itemId).orElse(FarmGroups.kindIcon(ps.get(0).kind));
-			out.add(g);
 		}
-		out.sort(Comparator.comparing((Group g) -> g.ready == 0).thenComparing(g -> g.soonest).thenComparing(g -> g.name));
+		out.sort(READY_FIRST);
 		return out;
+	}
+
+	private static Group group(String key, String name, String kind, List<Routines.Patch> ps, long now)
+	{
+		Group g = new Group(key, name);
+		for (Routines.Patch p : ps)
+		{
+			g.total += FarmRows.growing(p) ? 1 : 0;
+			g.ready += FarmRows.ready(p, now) ? 1 : 0;
+			g.attention += p.needsAttention() ? 1 : 0;
+			g.patches.add(p.id());
+		}
+		g.soonest = FarmRows.soonest(ps, now);
+		Routines.Patch next = FarmRows.next(ps, now);
+		g.wait = g.ready > 0 || ps.isEmpty() ? "" : next == null ? FarmRows.idle(ps) : Routines.left(next.readyAt - now);
+		// The picture is of the run's own kind (a herb, not the allotment beside it), whichever is ready first.
+		g.itemId = ps.stream().filter(p -> p.itemId > 0)
+			.min(Comparator.comparing((Routines.Patch p) -> !p.kind.equals(kind)).thenComparing(p -> !FarmRows.growing(p))
+				.thenComparing(p -> FarmRows.soonest(p, now)))
+			.map(p -> p.itemId).orElse(FarmGroups.kindIcon(ps.isEmpty() ? kind : ps.get(0).kind));
+		return g;
 	}
 
 	/** "Herbs, allotments and flowers", the run's own kind first. */

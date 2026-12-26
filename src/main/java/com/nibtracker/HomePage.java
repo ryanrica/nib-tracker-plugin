@@ -51,7 +51,7 @@ final class HomePage
 		out.add(gap(2));
 
 		boolean route = sent != null && sent.route != null;
-		List<PatchGroups.Group> runs = settle(x.farmOn ? x.farmGroups : Collections.emptyList(), g -> g.key, runOrder);
+		List<PatchGroups.Group> runs = settle(x.farmOn ? x.farmRuns : Collections.emptyList(), g -> g.key, runOrder);
 		runOrder = keys(runs, g -> g.key);
 		PatchGroups.Group top = !route && !runs.isEmpty() && runs.get(0).ready > 0 ? runs.get(0) : null;
 		long due = due(x);
@@ -268,8 +268,19 @@ final class HomePage
 	{
 		JPanel card = bright();
 		card.add(summary(g.name, g.ready == 1 ? "1 patch ready" : g.ready + " patches ready", g.itemId, () -> panel.openRun(g.key, g.name)));
-		Press start = Press.main("Start on website", () -> LinkBrowser.browse(FARM_PAGE));
-		start.setToolTipText("Opens your farm run on the website: Send to RuneLite there starts it here");
+		boolean here = panel.starts(g);
+		Press start = Press.main(here ? "Start run" : "Start on website", () -> {
+			if (here)
+			{
+				panel.startRun(g);
+			}
+			else
+			{
+				LinkBrowser.browse(FARM_PAGE);
+			}
+		});
+		start.setToolTipText(here ? "Shows the way, stop by stop, with its gear as a bank tab"
+			: "Opens your farm run on the website: Send to RuneLite there starts it here");
 		card.add(padded(beside(start, Press.button("Patches", () -> panel.openRun(g.key, g.name)), 62)));
 		return card;
 	}
@@ -312,6 +323,7 @@ final class HomePage
 		{
 			c.sub = g.ready + " ready";
 			c.subColour = Look.GOOD;
+			c.play = panel.starts(g) ? () -> panel.startRun(g) : null;
 		}
 		else
 		{

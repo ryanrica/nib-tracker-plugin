@@ -154,6 +154,22 @@ abstract class Press extends JComponent
 		};
 	}
 
+	/** A small play button, for a run in a list. */
+	static Press play(Runnable run)
+	{
+		Press p = new Press(28, Look.BUTTON_RADIUS, run)
+		{
+			@Override
+			void draw(Graphics2D g, int w, int h)
+			{
+				Look.box(g, 0, 0, w, h, Look.BUTTON_RADIUS, hovered ? Look.LINE_HI : Look.TILE_HI, Look.ACCENT);
+				Look.mark(g, Look.Mark.PLAY, w / 2.0 - 6, h / 2.0 - 6, Look.FLAME);
+			}
+		};
+		p.setPreferredSize(new Dimension(28, 28));
+		return p;
+	}
+
 	/**
 	 * Runs when the left button is released anywhere over the component. Swing's own "clicked" is dropped if the mouse
 	 * moves even a pixel between press and release, which made small parts feel like they needed pinpoint clicks.

@@ -70,7 +70,7 @@ final class Look
 
 	enum Mark
 	{
-		NEXT, BACK, OPEN, DONE, SITE, SYNC
+		NEXT, BACK, OPEN, DONE, SITE, SYNC, PLAY
 	}
 
 	private Look()
@@ -286,6 +286,9 @@ final class Look
 			case SYNC:
 				g.draw(new Arc2D.Double(x + 1.8, y + 1.8, 8.4, 8.4, 60, 270, Arc2D.OPEN));
 				g.draw(path(p, x, y, 6.5, .2, 9.2, 2.2, 6.6, 4.4));
+				break;
+			case PLAY:
+				g.fill(path(p, x, y, 2.5, 1, 10.5, 6, 2.5, 11));
 				break;
 		}
 	}

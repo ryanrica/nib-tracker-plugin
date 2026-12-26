@@ -40,6 +40,7 @@ public class SiteSendsTest
 	private long now = 1_000_000;
 	private String panel, kept = "", keptBank = "", keptRun = "";
 	private SentRun shown;
+	private String started;
 
 	private final NibTrackerConfig config = new NibTrackerConfig()
 	{
@@ -104,9 +105,10 @@ public class SiteSendsTest
 	private final SiteSends sends = new SiteSends(new NibTrackerApi(null, new Gson())
 	{
 		@Override
-		void sent(String k, List<String> have, Consumer<JsonObject> done)
+		void sent(String k, List<String> have, String run, Consumer<JsonObject> done)
 		{
 			asked.add(new ArrayList<>(have));
+			started = run;
 			done.accept(answer == null ? null : json(answer));
 		}
 	}, config, executor, new SentRoute(null, null, null, null, null, null, null, null, null)
@@ -359,14 +361,14 @@ public class SiteSendsTest
 	public void checkNowAsksAtOnceAndSaysWhenThereIsNothing()
 	{
 		focus(true);
-		sends.check();
+		sends.check(null);
 		assertEquals(2, asked.size());
 		assertTrue(panel, panel.contains("Nothing new"));
 		answer = null;
-		sends.check();
+		sends.check(null);
 		assertTrue(panel, panel.contains("Website not reached"));
 		answer = "{\"ok\":false,\"error\":\"bad_key\"}";
-		sends.check();
+		sends.check(null);
 		assertTrue(panel, panel.contains("plugin key"));
 	}
 
@@ -374,7 +376,7 @@ public class SiteSendsTest
 	public void checkNowBeforeLoggingInSaysSo()
 	{
 		playing = false;
-		sends.check();
+		sends.check(null);
 		assertEquals(0, asked.size());
 		assertTrue(panel, panel.contains("Log in"));
 	}
@@ -390,7 +392,7 @@ public class SiteSendsTest
 		assertTrue(did.toString(), did.contains("say Nib Tracker: \"vorkath ranged\" is in your bank as the tag tab \"vorkath\"."));
 		assertTrue(panel, panel.contains("Vorkath") && panel.contains("vorkath ranged"));
 		answer = reply();
-		sends.check();
+		sends.check(null);
 		assertEquals(new ArrayList<>(Arrays.asList("r1", "s1")), asked.get(1));
 		assertEquals(4, did.size());
 	}
@@ -417,7 +419,7 @@ public class SiteSendsTest
 		assertTrue(did.toString(), did.contains("say Nib Tracker: your bank is laid out in 2 tag tabs."));
 		assertTrue(panel, panel.contains("vorkath ranged") && panel.contains("2 tag tabs"));
 		answer = reply();
-		sends.check();
+		sends.check(null);
 		assertEquals(new ArrayList<>(Arrays.asList("s1", "b1")), asked.get(1));
 		on = false;
 		sends.settingsChanged();
@@ -521,7 +523,7 @@ public class SiteSendsTest
 		assertEquals("clear route", did.get(did.size() - 1));
 		assertFalse(panel, panel.contains("Vorkath"));
 		answer = reply();
-		sends.check();
+		sends.check(null);
 		assertEquals(Collections.singletonList("r1"), asked.get(1)); // and it doesn't come back
 	}
 
@@ -636,5 +638,17 @@ public class SiteSendsTest
 		assertEquals(new WorldPoint(2643, 3675, 0), s.ways.get(0).land);
 		assertEquals(Arrays.asList("Run", "Board"), s.ways.get(0).steps);
 		assertEquals(0, SiteSends.parse(json(reply(ROUTE.replace("\"p\":0}", "\"p\":0,\"ways\":\"boots\"}")))).size());
+	}
+
+	@Test
+	public void startsASavedRun()
+	{
+		answer = reply(SETUP, RUN.replace("\"stops\"", "\"all\":true,\"stops\""));
+		sends.check("Iron Nib/r1");
+		assertEquals("Iron Nib/r1", started);
+		assertTrue(did.toString(), did.contains("run Herb run at Catherby"));
+		assertTrue(did.stream().anyMatch(d -> d.startsWith("setup ")));
+		sends.check(null);
+		assertNull(started);
 	}
 }

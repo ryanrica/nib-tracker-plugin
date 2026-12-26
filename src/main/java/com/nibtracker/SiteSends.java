@@ -81,6 +81,8 @@ class SiteSends
 		int icon;
 		List<SentSetup.Tab> tabs;
 		SentRun run;
+		/* The run has every stop saved for it, also those with nothing to do now. */
+		boolean whole;
 	}
 
 	/** What the panel shows: the names of what's held (null when none) and a note about the last check. */
@@ -206,7 +208,7 @@ class SiteSends
 		back = false;
 		if (waiting)
 		{
-			fetch(false);
+			fetch(false, null);
 		}
 	}
 
@@ -239,7 +241,7 @@ class SiteSends
 		}
 		if (back && now() - Math.max(askedAt, heardAt) >= QUIET_MS)
 		{
-			fetch(false);
+			fetch(false, null);
 		}
 		if (route.tick())
 		{
@@ -296,8 +298,8 @@ class SiteSends
 		keepRun();
 	}
 
-	/** The panel's Check now. */
-	void check()
+	/** The panel's Check now, or Start on {@code run}, one saved on the website. */
+	void check(String run)
 	{
 		if (!playing.getAsBoolean())
 		{
@@ -305,7 +307,7 @@ class SiteSends
 			show();
 			return;
 		}
-		ask(true);
+		fetch(true, run);
 	}
 
 	void clearRoute()
@@ -334,10 +336,10 @@ class SiteSends
 			}
 			return;
 		}
-		fetch(pressed);
+		fetch(pressed, null);
 	}
 
-	private void fetch(boolean pressed)
+	private void fetch(boolean pressed, String run)
 	{
 		back = false;
 		String key = key();
@@ -348,7 +350,7 @@ class SiteSends
 		cancelLater();
 		askedAt = now();
 		asking = true;
-		api.sent(key, new ArrayList<>(have.values()), r -> onClient(() -> {
+		api.sent(key, new ArrayList<>(have.values()), run, r -> onClient(() -> {
 			asking = false;
 			apply(r, pressed);
 		}));
@@ -391,7 +393,14 @@ class SiteSends
 				break;
 			case RUN:
 				endRun();
-				s.run.resume(config.sentRun());
+				if (!s.run.resume(config.sentRun()) && s.whole)
+				{
+					route.trim(s.run);
+					if (s.run.over())
+					{
+						say.accept(s.name + " has nothing to do yet: it's all still growing.");
+					}
+				}
 				if (s.run.over())
 				{
 					break;
@@ -513,6 +522,7 @@ class SiteSends
 			case RUN:
 				List<SentRun.Stop> stops = all(d.getAsJsonArray("stops"), MAX_STOPS, SiteSends::stop);
 				s.run = new SentRun(s.id, s.name, stops);
+				s.whole = d.has("all") && d.get("all").getAsBoolean();
 				return stops.isEmpty() ? null : s;
 			default:
 				return null;

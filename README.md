@@ -23,8 +23,8 @@ Click the Nib Tracker logo on RuneLite's sidebar. The first page says what to do
 - **One bright card**: the route or farm run you're on, with the step to do now. With neither, it's the farm run that's ready,
   or your daily tasks.
 - **Farm runs**: your patches as the runs they're done in (herbs with the allotments and flowers beside them, trees, bird
-  houses...), ready ones first and then the soonest. Click one for its patches. Runs are planned on the website, and sent from
-  there with **Send to RuneLite**.
+  houses...), ready ones first and then the soonest. Click one for its patches. The runs you save on the website are listed by
+  name, and **Start run** shows the way with their gear as a bank tab, leaving out stops that are still growing.
 - **Working on**: the goals you last got further with, latest first. Your current Slayer task is one of them.
 
 While the mouse is over the panel nothing changes places, so a click never lands on something that just moved in.
