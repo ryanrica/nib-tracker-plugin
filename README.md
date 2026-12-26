@@ -23,9 +23,11 @@ Click the Nib Tracker logo on RuneLite's sidebar. The first page says what to do
 - **One bright card**: the route or farm run you're on, with the step to do now. With neither, it's the farm run that's ready,
   or your daily tasks.
 - **Farm runs**: your patches as the runs they're done in (herbs with the allotments and flowers beside them, trees, bird
-  houses...), ready ones first and then the soonest. Click one to see its places under it. **Edit**
-  picks which runs show here (or open one and press **Hide run**), and the number at the top counts only those. The runs you save on the website are listed by
-  name, and **Start run** shows the way with their gear as a bank tab, leaving out stops that are still growing.
+  houses...), ready ones first and then the soonest. Click one to see its places under it, in the order to do them. **Edit**
+  picks which runs show here (or open one and press **Hide run**), and the number at the top counts only those.
+- **Start run** shows the way, stop by stop, leaving out what's still growing. **New run** puts any patches together as one run,
+  by kind or one at a time: only three herbs, or trees and bird houses. It gets one route, with places close together done one
+  after the other. The runs you save on the website are listed too, and starting one also makes its gear a bank tab.
 - **Working on**: the goals you last got further with, latest first. Your current Slayer task is one of them.
 
 While the mouse is over the panel nothing changes places, so a click never lands on something that just moved in.
@@ -40,10 +42,9 @@ its ★ (favourite) and ▣ (show on the game screen); Enter opens it and Shift+
 **Daily tasks** lists the ones you've switched on in Nib Tracker, due ones first, then how long until each resets. Right-click
 one to mark it done. **Farming** lists your patches and bird houses by region, soonest first; click a region to open it, and
 right-click to choose which regions to show. Its buttons show one kind of patch at a time, each saying where it is and the
-teleport to use. **Run order** lists your favourite patches as one farm run over every kind at once: a card per place, in the
-order Nib Tracker's farm run planner works out with your bank, with the teleport to use there and what's ready (a favourite
-Farming Guild contract sits at the bottom of the Farming Guild's card). **Edit** there ticks which of them go in the run, a kind
-at a time or one by one; the rest stay favourites. Farm timers come from RuneLite's Time Tracking plugin.
+teleport to use. **My runs** lists the runs you made, here or on the website: each opens to a card per place, in order, with the
+teleport to use there and what's ready, and **Edit** changes or deletes one made here. A patch's ★ opens everything it can be
+added to: your favourites, the game screen and each of your runs. Farm timers come from RuneLite's Time Tracking plugin.
 Both can be turned off under **Goals** in the plugin settings, where **Teleports to skip** (Book of the dead, say, when it's out
 of charges) makes each stop use its next best teleport instead.
 

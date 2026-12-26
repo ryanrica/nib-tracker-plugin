@@ -40,7 +40,7 @@ final class HomePage
 	private static final int PICTURE = 38;
 	/* The picker of which farm runs show here. */
 	private static final String RUNS_SHOWN = "Farm runs shown";
-	private static final String FARM_PAGE = NibTrackerApi.SITE + "/#farm";
+	static final String FARM_PAGE = NibTrackerApi.SITE + "/#farm";
 
 	private final GoalsPanel panel;
 	/* What the player has open below the first few runs, and the order things were last shown in (see settle). */
@@ -91,16 +91,22 @@ final class HomePage
 	private void farmRuns(List<JComponent> out, List<PatchGroups.Group> all, List<PatchGroups.Group> runs, PatchGroups.Group top, GoalsPanel.Extras x)
 	{
 		int off = all.size() - runs.size();
-		JLabel plan = GoalsPanel.link("Plan a run", () -> LinkBrowser.browse(FARM_PAGE));
+		if (panel.picking(RunBuilder.PICK))
+		{
+			out.addAll(panel.builder.parts(x));
+			return;
+		}
+		JLabel make = GoalsPanel.link("New run", () -> panel.builder.open(Collections.emptyList()));
+		make.setToolTipText("Put any patches together as one run");
 		if (panel.picking(RUNS_SHOWN))
 		{
-			out.add(GoalsPanel.head("Farm runs to show here", plan));
+			out.add(GoalsPanel.head("Farm runs to show here", make));
 			out.addAll(panel.runPicker(all));
 			return;
 		}
 		JLabel edit = GoalsPanel.link("Edit", () -> panel.openPicker("", RUNS_SHOWN, keys(runs, g -> g.key)));
 		edit.setToolTipText("Pick which farm runs show here");
-		out.add(GoalsPanel.head(off == 0 ? "Farm runs" : "Farm runs, " + off + " hidden", edit, plan));
+		out.add(GoalsPanel.head(off == 0 ? "Farm runs" : "Farm runs, " + off + " hidden", edit, make));
 		if (top != null)
 		{
 			out.add(runCard(top, x));
@@ -109,7 +115,7 @@ final class HomePage
 		rest.remove(top);
 		// One more is shown rather than hidden behind a button that takes the same room.
 		int shown = allRuns || rest.size() <= RUNS + 1 ? rest.size() : RUNS;
-		rest.subList(0, shown).forEach(g -> out.add(g.key.equals(openRun) ? openRow(g, x) : runRow(g)));
+		rest.subList(0, shown).forEach(g -> out.add(g.key.equals(openRun) ? openRow(g, x) : panel.card(runData(g, false, () -> toggle(g)))));
 		if (rest.size() > RUNS + 1)
 		{
 			out.add(Press.button(allRuns ? "Show fewer" : rest.size() - shown + " more runs", null, 26, () -> {
@@ -293,22 +299,11 @@ final class HomePage
 		JPanel card = bright();
 		GoalsPanel.Card c = summary(g.name, g.ready == 1 ? "1 patch ready" : g.ready + " patches ready", g.itemId, () -> toggle(g));
 		c.chevron = open ? Look.Mark.OPEN : Look.Mark.NEXT;
-		c.menu = hideMenu(g);
+		c.menu = runMenu(g);
 		card.add(panel.card(c));
-		boolean here = panel.starts(g);
-		Press start = Press.main(here ? "Start run" : "Start on website", () -> {
-			if (here)
-			{
-				panel.startRun(g);
-			}
-			else
-			{
-				LinkBrowser.browse(FARM_PAGE);
-			}
-		});
-		start.setToolTipText(here ? "Shows the way, stop by stop, with its gear as a bank tab"
-			: "Opens your farm run on the website: Send to RuneLite there starts it here");
-		card.add(padded(beside(start, Press.button("Patches", () -> toggle(g)), 62)));
+		Press start = Press.main("Start run", () -> panel.startRun(g));
+		start.setToolTipText("Shows the way, stop by stop" + (g.saved ? ", with its gear as a bank tab" : ""));
+		card.add(padded(beside(start, Press.button("Stops", () -> toggle(g)), 62)));
 		if (open)
 		{
 			inside(card, g, x);
@@ -353,29 +348,33 @@ final class HomePage
 		panel.redraw();
 	}
 
-	private JPopupMenu hideMenu(PatchGroups.Group g)
+	private JPopupMenu runMenu(PatchGroups.Group g)
 	{
 		JPopupMenu m = new JPopupMenu();
-		m.add(GoalsPanel.item("Hide from this page", () -> panel.hideRun(g.key)));
+		String pin = Favourites.runPin(g.key);
+		m.add(panel.pinItem(pin, "", panel.pinned(pin)));
+		m.add(GoalsPanel.item(panel.favourites(Favourites.HIDDEN_RUNS).contains(g.key) ? "Show on the first page" : "Hide from the first page", () -> panel.hideRun(g.key)));
+		m.add(GoalsPanel.item(g.saved ? "Edit on the website" : OwnRuns.own(g.key) ? "Edit run" : "New run from this", () -> {
+			if (g.saved)
+			{
+				LinkBrowser.browse(FARM_PAGE);
+			}
+			else
+			{
+				panel.builder.edit(g);
+			}
+		}));
 		return m;
-	}
-
-	private JComponent runRow(PatchGroups.Group g)
-	{
-		return panel.card(runData(g));
 	}
 
 	/** A run's row with its places under it, on the same tile. */
 	private JComponent openRow(PatchGroups.Group g, GoalsPanel.Extras x)
 	{
 		JPanel tile = tile((g2, d) -> Look.box(g2, 0, 0, d.width, d.height, Look.RADIUS, Look.TILE, Look.LINE));
-		GoalsPanel.Card c = runData(g);
+		GoalsPanel.Card c = runData(g, true, () -> toggle(g));
 		c.bare = true;
-		c.chevron = Look.Mark.OPEN;
-		boolean start = c.play != null;
-		c.play = null;
 		tile.add(panel.card(c));
-		if (start)
+		if (g.ready > 0)
 		{
 			tile.add(padded(Press.main("Start run", () -> panel.startRun(g))));
 		}
@@ -383,46 +382,70 @@ final class HomePage
 		return tile;
 	}
 
-	/** Where a run's patches are, ready ones first (each patch by name when they're all in one place), then its own page and hiding it. */
+	/** A run's stops in order (each patch by name when it has only one), then its own page and editing or hiding it. */
 	private void inside(JPanel tile, PatchGroups.Group g, GoalsPanel.Extras x)
 	{
-		List<GoalsPanel.PatchView> ps = x.patches.stream().filter(p -> g.patches.contains(p.id)).collect(Collectors.toList());
-		boolean one = ps.stream().map(p -> p.region).distinct().count() == 1;
 		Map<String, List<GoalsPanel.PatchView>> places = new LinkedHashMap<>();
-		ps.forEach(p -> places.computeIfAbsent(!one ? p.region : p.name.isEmpty() ? p.crop : p.name, k -> new ArrayList<>()).add(p));
+		for (FarmPlan.Stop s : g.stops)
+		{
+			String place = places.size() + 1 + ". " + s.name;
+			if (g.stops.size() > 1)
+			{
+				places.put(place, new ArrayList<>());
+			}
+			x.patches.stream().filter(p -> s.ids.contains(p.id))
+				.forEach(p -> places.computeIfAbsent(g.stops.size() > 1 ? place : p.name.isEmpty() ? p.crop : p.name, k -> new ArrayList<>()).add(p));
+		}
 		JPanel lines = GoalsPanel.clear(new DynamicGridLayout(0, 1, 0, 5));
-		lines.setBorder(new EmptyBorder(places.isEmpty() ? 0 : 6, 39, 0, 10));
+		lines.setBorder(new EmptyBorder(places.isEmpty() ? 0 : 6, 39 - OUT, 0, 10));
 		places.forEach((place, at) -> lines.add(placeLine(place, at)));
 		tile.add(lines);
 		JPanel quiet = GoalsPanel.clear(new GridLayout(1, 2, 6, 0));
 		quiet.setBorder(new EmptyBorder(8, 10, 0, 10));
-		quiet.add(Press.button("All patches", null, 26, () -> panel.openRun(g.key, g.name)));
+		Press route = Press.button("Full route", null, 26, () -> panel.openRun(g.key, g.name));
+		route.setToolTipText("Each stop with its teleport and patches");
+		quiet.add(route);
+		if (OwnRuns.own(g.key))
+		{
+			quiet.add(Press.button("Edit run", null, 26, () -> panel.builder.edit(g)));
+			tile.add(quiet);
+			return;
+		}
 		Press hide = Press.button("Hide run", null, 26, () -> panel.hideRun(g.key));
 		hide.setToolTipText("Take it off this page. Edit, above, brings it back.");
 		quiet.add(hide);
 		tile.add(quiet);
 	}
 
+	/* How much further left than a row's text the places start, for their longer names. */
+	private static final int OUT = 27;
+
 	private JComponent placeLine(String place, List<GoalsPanel.PatchView> at)
 	{
+		if (at.isEmpty())
+		{
+			return panel.cropLine(0, place, GoalsPanel.CROP_TEXT + OUT, 2, GoalsPanel.value("Empty", Look.MUTED, false));
+		}
 		long ready = at.stream().filter(p -> p.ready).count();
 		GoalsPanel.PatchView first = at.stream().filter(p -> p.ready).findFirst().orElse(
 			at.stream().filter(p -> p.attention).findFirst().orElse(at.stream().filter(p -> "growing".equals(p.state)).findFirst().orElse(at.get(0))));
-		JComponent line = panel.cropLine(first.itemId, place, 2,
+		JComponent line = panel.cropLine(first.itemId, place, GoalsPanel.CROP_TEXT + OUT, 2,
 			GoalsPanel.value(ready > 1 ? ready + " ready" : first.status, GoalsPanel.stateColour(first.ready, first.attention, Look.MUTED), first.ready));
 		line.setToolTipText(GoalsPanel.tip(place, at.stream().map(p -> p.crop + ": " + p.status).collect(Collectors.joining(", "))));
 		return line;
 	}
 
-	private GoalsPanel.Card runData(PatchGroups.Group g)
+	/** A run's row: how many are ready, or how long until one is, and Start while it's shut. */
+	GoalsPanel.Card runData(PatchGroups.Group g, boolean open, Runnable toggle)
 	{
-		GoalsPanel.Card c = card(g.itemId, 20, g.name, "", () -> toggle(g));
-		c.menu = hideMenu(g);
+		GoalsPanel.Card c = card(g.itemId, 20, g.name, "", toggle);
+		c.chevron = open ? Look.Mark.OPEN : Look.Mark.NEXT;
+		c.menu = runMenu(g);
 		if (g.ready > 0)
 		{
 			c.sub = g.ready + " ready";
 			c.subColour = Look.GOOD;
-			c.play = panel.starts(g) ? () -> panel.startRun(g) : null;
+			c.play = open ? null : () -> panel.startRun(g);
 		}
 		else
 		{
@@ -492,7 +515,7 @@ final class HomePage
 	}
 
 	/** Two buttons: the main one takes the room the other leaves. */
-	private static JComponent beside(JComponent main, JComponent other, int width)
+	static JComponent beside(JComponent main, JComponent other, int width)
 	{
 		JPanel p = GoalsPanel.clear(new BorderLayout(6, 0));
 		other.setPreferredSize(new Dimension(width, main.getPreferredSize().height));

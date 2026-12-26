@@ -128,6 +128,12 @@ public class SiteSendsTest
 		}
 
 		@Override
+		void trim(SentRun run)
+		{
+			run.trim(Collections.emptyList(), now);
+		}
+
+		@Override
 		boolean show(SentRun run)
 		{
 			shown = run;
@@ -658,6 +664,40 @@ public class SiteSendsTest
 		late.run();
 		assertEquals("Iron Nib/r1", started);
 		assertEquals(2, asked.size());
+	}
+
+	private void startOwn(boolean saved)
+	{
+		PatchGroups.Group g = new PatchGroups.Group(saved ? "Iron Nib/r1" : "mine:1", "Trees");
+		g.saved = saved;
+		sends.startRun(g, of -> new SentRun("", of.name, Collections.singletonList(new SentRun.Stop("Lumbridge", new WorldPoint(3193, 3231, 0), null,
+			Collections.singletonList("Tree: plant"), Collections.singletonList(new String[]{"Lumbridge", "tree"}), null))));
+	}
+
+	@Test
+	public void startsAnOwnRunWithoutTheWebsite()
+	{
+		on = false;
+		sends.settingsChanged();
+		int before = asked.size();
+		startOwn(false);
+		assertTrue(did.toString(), did.contains("run Trees at Lumbridge"));
+		assertEquals(before, asked.size());
+		assertEquals("", keptRun);
+		assertFalse(panel, "off".equals(panel));
+	}
+
+	@Test
+	public void aRunSavedOnTheWebsiteStartsThereWhileItsSendsAreOn()
+	{
+		answer = reply(SETUP, RUN.replace("\"stops\"", "\"all\":true,\"stops\""));
+		startOwn(true);
+		assertEquals("Iron Nib/r1", started);
+		assertTrue(did.toString(), did.contains("run Herb run at Catherby"));
+		startOwn(false);
+		assertTrue(did.toString(), did.contains("run Trees at Lumbridge"));
+		// The website's is over, so it doesn't come back after a restart.
+		assertEquals("n1:11", keptRun);
 	}
 
 	@Test

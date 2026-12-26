@@ -16,7 +16,7 @@ import net.runelite.api.coords.WorldPoint;
  */
 class SentRun
 {
-	/** One stop: where it is, the teleport there (null on foot), what to do, and its patches as {region, kind}. */
+	/** One stop: where it is, the teleport there (null on foot), what to do, and its patches as {region, kind}, then the names of those meant when it's not all of them. */
 	@RequiredArgsConstructor
 	static final class Stop
 	{
@@ -38,6 +38,8 @@ class SentRun
 	   gardener to pay. */
 	private static final int STAYED = 5, SETTLE = 3, PAYING = 25;
 	private static final int BIRD_HOUSES = 4;
+	/* Where a patch's names start, after its region and kind. */
+	private static final int NAMED = 2;
 	/* What became of a stop. LATER was left as it was in its turn, so it comes once more after the others; SKIPPED isn't
 	   coming again. OUT was never on it: everything there was growing when the run started. */
 	private static final char TO_DO = '0', DONE = '1', SKIPPED = '2', LATER = '3', OUT = '4';
@@ -277,10 +279,10 @@ class SentRun
 		return out.toString();
 	}
 
-	/** Whether a patch is {@code patch}, a {region, kind} from the website. */
+	/** Whether a patch is {@code patch}, a {region, kind} or one with names. */
 	static boolean of(String[] patch, Routines.Patch p)
 	{
-		return patch[0].equals(p.region) && kind(patch[1]).equals(kind(p.kind));
+		return patch[0].equals(p.region) && kind(patch[1]).equals(kind(p.kind)) && (patch.length == NAMED || Arrays.asList(patch).lastIndexOf(p.name) >= NAMED);
 	}
 
 	/** Whether nothing is left to do with these patches: all of them are growing. One RuneLite hasn't seen may need planting. */
@@ -301,7 +303,7 @@ class SentRun
 			}
 			growing += grows ? 1 : 0;
 		}
-		return growing >= (houses ? BIRD_HOUSES : 1);
+		return growing >= (patch.length > NAMED ? patch.length - NAMED : houses ? BIRD_HOUSES : 1);
 	}
 
 	/* Time Tracking lists coral with the seaweed. */

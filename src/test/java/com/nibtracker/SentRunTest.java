@@ -154,6 +154,24 @@ public class SentRunTest
 	}
 
 	@Test
+	public void aRunOfOnlySomeBirdHousesWaitsForThoseAlone()
+	{
+		SentRun r = new SentRun("", "Bird houses", Collections.singletonList(new SentRun.Stop("Mushroom Meadow", FALADOR, null, Collections.singletonList("2 bird houses"),
+			Collections.singletonList(new String[]{"Fossil Island", "birdhouse", "Meadow North", "Meadow South"}), null)));
+		farm.clear();
+		for (String name : Arrays.asList("Meadow North", "Valley North", "Meadow South"))
+		{
+			r.trim(farm, NOW);
+			assertFalse(name, r.over());
+			Routines.Patch p = new Routines.Patch("Fossil Island", name, "", "", 0, NOW + 1, false);
+			p.kind = "birdhouse";
+			farm.add(p);
+		}
+		r.trim(farm, NOW);
+		assertTrue(r.over());
+	}
+
+	@Test
 	public void coralIsTheSeaweedTimeTrackingListsItAs()
 	{
 		SentRun r = new SentRun("c", "Coral", Collections.singletonList(stop("Great Conch", FALADOR, null, "coral", "Coral: pick")));

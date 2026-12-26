@@ -96,6 +96,8 @@ class SiteSends
 		final String note;
 		/* How far along the route or the run they are, or null with neither. */
 		final RouteProgress progress;
+		/* Whether what the website sends is on; a run can be started without it. */
+		boolean on = true;
 	}
 
 	private final NibTrackerApi api;
@@ -134,7 +136,7 @@ class SiteSends
 	/* As the panel last showed it. */
 	private RouteProgress progress;
 
-	/** {@code panel} gets what to show, or null while the switch is off. */
+	/** {@code panel} gets what to show, or null for nothing with the switch off. */
 	void start(Supplier<JsonObject> who, Consumer<String> say, Consumer<Shown> panel)
 	{
 		this.who = who;
@@ -264,10 +266,10 @@ class SiteSends
 		show();
 	}
 
-	/* A run's stops as they get done. */
+	/* A run's stops as they get done. One started here isn't kept: starting it again leaves out what's done. */
 	private void keepRun()
 	{
-		if (run != null && !run.saved().equals(config.sentRun()))
+		if (run != null && !run.id.isEmpty() && !run.saved().equals(config.sentRun()))
 		{
 			config.sentRun(run.saved());
 		}
@@ -299,6 +301,20 @@ class SiteSends
 			routeOver();
 		}
 		keepRun();
+	}
+
+	/** Starts a farm run: one saved on the website from there, which has its gear, and otherwise as planned here. */
+	void startRun(PatchGroups.Group g, Function<PatchGroups.Group, SentRun> plan)
+	{
+		if (who.get() == null || g.saved && onWith != null)
+		{
+			check(g.key);
+			return;
+		}
+		note = "";
+		endRun();
+		begin(plan.apply(g), true);
+		show();
 	}
 
 	/** The panel's Check now, or Start on {@code run}, one saved on the website. */
@@ -403,22 +419,7 @@ class SiteSends
 				break;
 			case RUN:
 				endRun();
-				if (!s.run.resume(config.sentRun()) && s.whole)
-				{
-					route.trim(s.run);
-					if (s.run.over())
-					{
-						say.accept(s.name + " has nothing to do yet: it's all still growing.");
-					}
-				}
-				if (s.run.over())
-				{
-					break;
-				}
-				run = s.run;
-				routeName = s.name;
-				boolean planned = route.show(run);
-				say.accept(s.name + ", " + run.count() + ". Next: " + run.stop().name + "." + (planned ? "" : " For a path" + GET_PLANNER));
+				begin(s.run, !s.run.resume(config.sentRun()) && s.whole);
 				break;
 			case SETUP:
 				setupName = s.name;
@@ -434,6 +435,27 @@ class SiteSends
 				say.accept("your bank is laid out in " + bankName + (shown ? "." : GET_TABS + "them."));
 				break;
 		}
+	}
+
+	/* fresh: every stop is on it, also those with nothing to do now. */
+	private void begin(SentRun next, boolean fresh)
+	{
+		if (fresh)
+		{
+			route.trim(next);
+			if (next.over())
+			{
+				say.accept(next.name + " has nothing to do yet: it's all still growing.");
+			}
+		}
+		if (next.over())
+		{
+			return;
+		}
+		run = next;
+		routeName = next.name;
+		boolean planned = route.show(run);
+		say.accept(next.name + ", " + run.count() + ". Next: " + run.stop().name + "." + (planned ? "" : " For a path" + GET_PLANNER));
 	}
 
 	private void forget()
@@ -462,7 +484,9 @@ class SiteSends
 	private void show()
 	{
 		progress = routeName == null ? null : route.progress();
-		panel.accept(onWith == null ? null : new Shown(routeName, setupName, bankName, note, progress));
+		Shown shown = new Shown(routeName, setupName, bankName, note, progress);
+		shown.on = onWith != null;
+		panel.accept(shown.on || routeName != null || !note.isEmpty() ? shown : null);
 	}
 
 	long now()

@@ -127,6 +127,7 @@ class GoalTracker
 	/* The patches shown: worked out here from Time Tracking, with the feed's travel and run order (see farmRows). */
 	private List<Routines.Patch> farm = Collections.emptyList();
 	private PatchPredictor predictor;
+	private FarmPlan plan;
 	private final Map<String, Long> tickedOff = new HashMap<>();
 	/* Whether each daily task was due when last looked at, so one getting done can have a pop-up. */
 	private final Map<String, Boolean> dailyWasDue = new HashMap<>();
@@ -212,7 +213,9 @@ class GoalTracker
 		this.panel = panel;
 		if (predictor == null)
 		{
-			predictor = PatchPredictor.load(gson); // the tables in the jar, read once and off the client thread
+			// The tables in the jar, read once and off the client thread.
+			plan = FarmPlan.load(gson);
+			predictor = PatchPredictor.load(gson);
 		}
 		dirty = true;
 	}
@@ -244,6 +247,43 @@ class GoalTracker
 		Map<String, Set<String>> favourites = Favourites.parse(config.favourites());
 		Favourites.setAll(favourites, tab, ids);
 		configManager.setConfiguration(NibTrackerConfig.GROUP, NibTrackerConfig.FAVOURITES, Favourites.write(favourites));
+		dirty = true;
+	}
+
+	/** Swing thread. Saves one of the player's own farm runs (a new one for a null id), and whether it shows on the first page and on the game screen. */
+	void saveRun(String id, String name, Collection<String> patches, boolean first, boolean screen)
+	{
+		Map<String, Set<String>> lists = Favourites.parse(config.favourites());
+		String saved = OwnRuns.save(lists, id, name, patches);
+		if (first == lists.getOrDefault(Favourites.HIDDEN_RUNS, Collections.emptySet()).contains(saved))
+		{
+			Favourites.toggle(lists, Favourites.HIDDEN_RUNS, saved);
+		}
+		configManager.setConfiguration(NibTrackerConfig.GROUP, NibTrackerConfig.FAVOURITES, Favourites.write(lists));
+		if (screen != pins().contains(Favourites.runPin(saved)))
+		{
+			togglePin(Favourites.runPin(saved));
+		}
+		dirty = true;
+	}
+
+	/** Swing thread. Adds a patch to one of the player's own farm runs, or takes it out. */
+	void toggleInRun(String id, String patch)
+	{
+		OwnRuns.of(Favourites.parse(config.favourites())).stream().filter(r -> r.id.equals(id)).findFirst()
+			.ifPresent(r -> toggleFavourite(id + ":" + r.name, patch));
+	}
+
+	/** Swing thread. Deletes one of the player's own farm runs. */
+	void deleteRun(String id)
+	{
+		Map<String, Set<String>> lists = Favourites.parse(config.favourites());
+		OwnRuns.delete(lists, id);
+		configManager.setConfiguration(NibTrackerConfig.GROUP, NibTrackerConfig.FAVOURITES, Favourites.write(lists));
+		if (pins().contains(Favourites.runPin(id)))
+		{
+			togglePin(Favourites.runPin(id));
+		}
 		dirty = true;
 	}
 
@@ -575,6 +615,12 @@ class GoalTracker
 		return predictor == null ? Collections.emptyList() : predictor.predict(farmingTracker.entries(), System.currentTimeMillis());
 	}
 
+	/** Client thread. A farm run to follow, planned from where its patches are and how they're doing. */
+	SentRun run(PatchGroups.Group g)
+	{
+		return plan.run(g.name, g.patches, farm, System.currentTimeMillis());
+	}
+
 	/** Whether farming is worked out here from Time Tracking: while linked and farming timers are on. */
 	private boolean localFarming()
 	{
@@ -649,7 +695,14 @@ class GoalTracker
 				(double) (sorted.size() - dueNow.size()) / sorted.size(), false, tip.toString()));
 		}
 
-		x.farmRuns.addAll(PatchGroups.of(farm, feedRuns, now));
+		List<Routines.Run> runs = OwnRuns.of(x.favourites);
+		runs.addAll(feedRuns);
+		x.farmRuns.addAll(PatchGroups.of(farm, runs, x.list(Favourites.HIDDEN_RUNS), now));
+		if (plan != null)
+		{
+			x.birdHouses.addAll(plan.birdHouses());
+			x.farmRuns.forEach(g -> g.stops = plan.stops(g.patches, farm));
+		}
 		// The first page's number counts the runs it shows, not the ones kept off it.
 		x.farmGroups.addAll(PatchGroups.of(PatchGroups.without(farm, x.farmRuns, x.list(Favourites.HIDDEN_RUNS)), now));
 		Set<String> hidden = hiddenRegions();
@@ -773,7 +826,7 @@ class GoalTracker
 		List<GoalsPanel.Row> rows, List<Routines.Daily> dailyList, Map<String, Long> dueAt)
 	{
 		String dailyPrefix = Favourites.dailyPin(""), patchPrefix = Favourites.patchPin(""), kindPrefix = Favourites.kindPin("");
-		String favPrefix = Favourites.groupPin(""), regionPrefix = Favourites.regionPin("");
+		String favPrefix = Favourites.groupPin(""), regionPrefix = Favourites.regionPin(""), runPrefix = Favourites.runPin("");
 		Map<String, Routines.Patch> patches = new HashMap<>();
 		for (Routines.Patch p : farm)
 		{
@@ -843,7 +896,17 @@ class GoalTracker
 			else if (pin.startsWith(favPrefix))
 			{
 				String tab = pin.substring(favPrefix.length());
-				favouritesBox(tab, Favourites.RUN.equals(tab) ? x.run() : x.list(tab), now, onScreen, x, rows, patches, daily, dueAt);
+				favouritesBox(tab, x.list(tab), now, onScreen, x, rows, patches, daily, dueAt);
+			}
+			else if (pin.startsWith(runPrefix))
+			{
+				x.farmRuns.stream().filter(g -> g.key.equals(pin.substring(runPrefix.length()))).findFirst().ifPresent(g -> {
+					List<Routines.Patch> ps = farm.stream().filter(p -> g.patches.contains(p.id())).collect(Collectors.toList());
+					if (!ps.isEmpty())
+					{
+						onScreen.add(kindEntry(g.name, g.name, ps, now));
+					}
+				});
 			}
 		}
 	}
@@ -880,10 +943,9 @@ class GoalTracker
 	private void favouritesBox(String tab, Set<String> favs, long now, List<GoalOverlay.Entry> onScreen, GoalsPanel.Extras x,
 		List<GoalsPanel.Row> rows, Map<String, Routines.Patch> patches, Map<String, Routines.Daily> daily, Map<String, Long> dueAt)
 	{
-		boolean run = Favourites.RUN.equals(tab);
-		String box = "★ " + (run ? tab : tab + " favourites");
+		String box = "★ " + tab + " favourites";
 		List<GoalOverlay.Entry> out = new ArrayList<>();
-		if (run || FARMING_BOX.equals(tab))
+		if (FARMING_BOX.equals(tab))
 		{
 			for (String id : favs)
 			{

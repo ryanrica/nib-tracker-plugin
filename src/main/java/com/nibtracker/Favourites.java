@@ -20,12 +20,8 @@ final class Favourites
 	/* The Farming tab's Special and All trees groups on the game screen. */
 	static final String SPECIAL_PIN = "farming:special";
 	static final String TREES_PIN = "farming:trees";
-	/* Lists of the player's own saved beside the favourites: the favourite patches left out of Run order, and the farm runs
-	   kept off the first page. */
-	static final String LEFT_OUT = "Left out of run";
+	/* Saved beside the favourites, as the player's own farm runs are (see OwnRuns): the runs kept off the first page. */
 	static final String HIDDEN_RUNS = "Hidden farm runs";
-	/* Run order's own group pin (see groupPin): the favourite patches less those left out. */
-	static final String RUN = "Farm run";
 
 	private Favourites()
 	{
@@ -103,6 +99,11 @@ final class Favourites
 	static String groupPin(String tab)
 	{
 		return "fav:" + tab;
+	}
+
+	static String runPin(String key)
+	{
+		return "farm:run:" + key;
 	}
 
 	static String regionPin(String region)

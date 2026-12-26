@@ -51,6 +51,7 @@ import javax.swing.BorderFactory;
 import javax.swing.Icon;
 import javax.swing.ImageIcon;
 import javax.swing.JCheckBox;
+import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JMenuItem;
@@ -147,6 +148,8 @@ class GoalsPanel extends PluginPanel
 		boolean fav;
 		boolean pinned;
 		JPopupMenu menu;
+		/* ★ opens the menu, which has what else the row can be added to. */
+		boolean starMenu;
 		Runnable click;
 		int iconSize = ICON;
 		/* A › on the right when it opens a page, or whether it's folded; null for neither. */
@@ -174,14 +177,13 @@ class GoalsPanel extends PluginPanel
 	/* The Farming page's group chips, in order, before its kind chips (Favourites is drawn with a ★ in front). */
 	private static final String ALL_PATCHES = "All patches";
 	private static final String FAVOURITES = "Favourites";
-	/* The favourites stop by stop, in the order of one run over every kind of patch. */
-	private static final String RUN_ORDER = "Run order";
+	private static final String MY_RUNS = "My runs";
 	private static final String SPECIAL = "Special";
 	private static final String ALL_TREES = "All trees";
 	private static final String CONTRACT = "Farming contract";
 	/* After the kind chips: whether each spirit tree spot has a tree (never a farm timer). */
 	private static final String SPIRIT_TREES = "Spirit trees";
-	private static final List<String> FARM_GROUPS = Arrays.asList(ALL_PATCHES, FAVOURITES, RUN_ORDER, SPECIAL, ALL_TREES, CONTRACT);
+	private static final List<String> FARM_GROUPS = Arrays.asList(ALL_PATCHES, FAVOURITES, MY_RUNS, SPECIAL, ALL_TREES, CONTRACT);
 	/* Sub-filter values in the order they're offered. */
 	private static final List<String> TAG_ORDER = Arrays.asList("Easy", "Medium", "Hard", "Elite", "Master", "Grandmaster", "Not started", "In progress");
 	static final BufferedImage LOGO = ImageUtil.loadImageResource(GoalsPanel.class, "goals_icon.png");
@@ -208,13 +210,14 @@ class GoalsPanel extends PluginPanel
 	/* The text column beside a row's icon: less the row's padding, the icon and the gap after it; and a child row's. */
 	private static final int TEXT = ROOM - 20 - ICON - 9;
 	/* A crop's icon in a stop, and the text beside it. */
-	private static final int CROP = 16, CROP_TEXT = TEXT - CROP - 6;
+	private static final int CROP = 16;
+	static final int CROP_TEXT = TEXT - CROP - 6;
 	private static final int CHILD_TEXT = ROOM - CHILD_INDENT - 10 - CHILD_ICON - 9;
 
 	private final ItemManager itemManager;
 	private final SkillIconManager skillIcons;
 	/* Saves what's clicked here: pins, favourites, hidden regions, ticked off tasks. */
-	private final GoalTracker goals;
+	final GoalTracker goals;
 	private final Map<String, Icon> icons = new HashMap<>();
 	/* Sections folded away (Completed starts folded), and main goals showing their parts. */
 	private final Set<String> collapsed = new HashSet<>(Collections.singleton(COMPLETED));
@@ -228,22 +231,26 @@ class GoalsPanel extends PluginPanel
 	/* The Farming picker: the chip it's open on (null when shut), what's ticked, and the row last clicked for shift-click.
 	   It lives here until Done, so the redraws while it's open (timers, a new feed) don't close it or lose the ticks. */
 	private String picking;
-	private final Set<String> picked = new LinkedHashSet<>();
+	final Set<String> picked = new LinkedHashSet<>();
 	private String pickAnchor;
+	/* An open kind in it, in expanded. */
+	private static final String PICK = "pick:";
 	/* The page open, the chip picked on each page that has them, and the farm run open on the RUN page. */
 	private String view = HOME;
 	private final Map<String, String> filter = new HashMap<>();
 	private String runKey = "";
 	private String runName = "";
 	private final HomePage home = new HomePage(this);
+	final RunBuilder builder = new RunBuilder(this);
 	/* The header, stacked again on each show from what the page has. */
 	private final JPanel top = new JPanel(new DynamicGridLayout(0, 1, 0, 4));
 	/* What was sent from the website, or null while that's switched off (see showSends). */
 	private SiteSends.Shown sent;
 	/* What clicking does with what was sent (see onSends). */
 	Runnable clearRoute, openSetup, openBank;
-	/* Looks for what was just sent, or starts the saved run with that id. */
-	private Consumer<String> checkSends;
+	/* Looks for what was just sent. */
+	private Runnable checkSends;
+	private Consumer<PatchGroups.Group> startRun;
 	private final JPanel list = new JPanel(new DynamicGridLayout(0, 1, 0, 4));
 
 	private String lastTitle;
@@ -278,6 +285,7 @@ class GoalsPanel extends PluginPanel
 		lastRows = rows;
 		lastExtras = extras;
 		GoalLayout.Layout layout = GoalLayout.of(rows);
+		boolean typing = builder.typing();
 		top.removeAll();
 		list.removeAll();
 		top.add(new Header(HOME.equals(view) ? title : view));
@@ -321,6 +329,10 @@ class GoalsPanel extends PluginPanel
 		// list left old chips drawn over the goals.
 		revalidate();
 		repaint();
+		if (typing)
+		{
+			builder.type();
+		}
 	}
 
 	/** Opens a page from its top, not wherever the last one was scrolled to. */
@@ -344,17 +356,11 @@ class GoalsPanel extends PluginPanel
 		open(RUN);
 	}
 
-	/** Whether a run can be started here: one saved on the website, with what it sends turned on. */
-	boolean starts(PatchGroups.Group g)
-	{
-		return g.saved && sent != null;
-	}
-
 	/** Goes back to the first page, which shows how far along it is. */
 	void startRun(PatchGroups.Group g)
 	{
 		open(HOME);
-		checkSends.accept(g.key);
+		startRun.accept(g);
 	}
 
 	boolean underMouse()
@@ -386,9 +392,9 @@ class GoalsPanel extends PluginPanel
 			name.setToolTipText(back ? "Back" : null);
 			add(name, BorderLayout.CENTER);
 			JPanel marks = clear(new GridLayout(1, 0));
-			if (sent != null)
+			if (sent != null && sent.on)
 			{
-				marks.add(markButton(Look.Mark.SYNC, "Look for a place, farm run or gear setup you just sent", () -> checkSends.accept(null)));
+				marks.add(markButton(Look.Mark.SYNC, "Look for a place, farm run or gear setup you just sent", checkSends));
 			}
 			marks.add(markButton(Look.Mark.SITE, "Open Nib Tracker", () -> LinkBrowser.browse(NibTrackerApi.SITE)));
 			add(marks, BorderLayout.EAST);
@@ -424,9 +430,10 @@ class GoalsPanel extends PluginPanel
 		return p;
 	}
 
-	void onSends(Consumer<String> check, Runnable clearRoute, Runnable openSetup, Runnable openBank)
+	void onSends(Runnable check, Consumer<PatchGroups.Group> startRun, Runnable clearRoute, Runnable openSetup, Runnable openBank)
 	{
 		checkSends = check;
+		this.startRun = startRun;
 		this.clearRoute = clearRoute;
 		this.openSetup = openSetup;
 		this.openBank = openBank;
@@ -643,7 +650,7 @@ class GoalsPanel extends PluginPanel
 			chips.add(SPIRIT_TREES);
 		}
 		kindIcons.put(SPECIAL, ItemID.HESPORI_SEED);
-		kindIcons.put(RUN_ORDER, ItemID.DRAMEN_STAFF);
+		kindIcons.put(MY_RUNS, ItemID.DRAMEN_STAFF);
 		kindIcons.put(ALL_TREES, ItemID.MAGIC_LOGS);
 		kindIcons.put(CONTRACT, extras.contract != null && extras.contract.itemId > 0 ? extras.contract.itemId : ItemID.SEED_BOX);
 		kindIcons.put(SPIRIT_TREES, ItemID.PLANTPOT_SPIRIT_TREE_SAPLING);
@@ -654,22 +661,28 @@ class GoalsPanel extends PluginPanel
 		farmingView(extras);
 	}
 
-	/** One farm run's patches, ready first, each kind under its own heading. */
+	/** One farm run's stops in order, each with its teleport and patches. */
 	private void runView(Extras extras)
 	{
+		if (picking(RunBuilder.PICK))
+		{
+			builder.parts(extras).forEach(list::add);
+			return;
+		}
 		PatchGroups.Group run = extras.farmRuns.stream().filter(g -> runKey.equals(g.key)).findFirst().orElse(null);
-		List<PatchView> ps = only(extras.patches, p -> run != null && run.patches.contains(p.id));
-		list.add(head(runName, null, null));
-		if (run != null && starts(run))
+		list.add(head(run == null ? runName : run.name, null, null));
+		if (run == null)
 		{
-			list.add(Press.main("Start run", () -> startRun(run)));
+			list.add(note(OwnRuns.own(runKey) ? "You deleted this run." : "Nothing planted for this run now."));
 		}
-		if (ps.isEmpty())
+		else
 		{
-			list.add(note("Nothing planted for this run now."));
+			runInFull(extras, run);
 		}
-		kindRows(extras, ps);
-		list.add(Press.button("Plan this run on the website", Look.Mark.SITE, 30, () -> LinkBrowser.browse(NibTrackerApi.SITE + "/#farm")));
+		if (!OwnRuns.own(runKey))
+		{
+			list.add(Press.button("Plan this run on the website", Look.Mark.SITE, 30, () -> LinkBrowser.browse(HomePage.FARM_PAGE)));
+		}
 	}
 
 	private void filters(String page, List<String> options)
@@ -824,7 +837,9 @@ class GoalsPanel extends PluginPanel
 		final List<Routines.Board> boards = new ArrayList<>();
 		/* The patches as the runs they're done in, and the open goals' ids (the Slayer task's too), the latest to move first. */
 		final List<PatchGroups.Group> farmGroups = new ArrayList<>();
-		/* The same with the runs saved on the website in place of the kinds they're made of. */
+		/* The bird houses' ids, whether or not they hold anything. */
+		final List<String> birdHouses = new ArrayList<>();
+		/* The runs with the player's own and those saved on the website in place of the kinds they're made of. */
 		final List<PatchGroups.Group> farmRuns = new ArrayList<>();
 		final List<String> latest = new ArrayList<>();
 
@@ -832,14 +847,6 @@ class GoalsPanel extends PluginPanel
 		Set<String> list(String name)
 		{
 			return favourites.getOrDefault(name, Collections.emptySet());
-		}
-
-		/** The favourite patches that go in Run order. */
-		Set<String> run()
-		{
-			Set<String> out = new LinkedHashSet<>(list(FARMING));
-			out.removeAll(list(Favourites.LEFT_OUT));
-			return out;
 		}
 	}
 
@@ -1059,7 +1066,12 @@ class GoalsPanel extends PluginPanel
 		return c;
 	}
 
-	private Set<String> favourites(String tab)
+	boolean pinned(String pin)
+	{
+		return lastExtras.pins.contains(pin);
+	}
+
+	Set<String> favourites(String tab)
 	{
 		return lastExtras.list(tab);
 	}
@@ -1151,45 +1163,53 @@ class GoalsPanel extends PluginPanel
 		}
 	}
 
-	/**
-	 * Run order: the favourite patches stop by stop, in the order Nib Tracker plans one run over every kind of patch with
-	 * your bank, each stop with its teleport (one you haven't excluded in the settings) and what's ready there. Edit
-	 * leaves some out of the run; they stay favourites.
-	 */
-	private void runOrderView(Extras x)
+	/** My runs: the farm runs put together here or on the website, each opening to its stops, and making a new one. */
+	private void myRuns(Extras x)
 	{
-		String key = "farm:" + RUN_ORDER;
+		if (picking(RunBuilder.PICK))
+		{
+			builder.parts(x).forEach(list::add);
+			return;
+		}
+		List<PatchGroups.Group> runs = only(x.farmRuns, g -> g.saved || OwnRuns.own(g.key));
+		list.add(head(MY_RUNS + "  ·  " + runs.size(), "New run", () -> builder.open(Collections.emptyList())));
+		if (runs.isEmpty())
+		{
+			list.add(note("Put any patches together as one run: only your herbs, or your trees and bird houses. You get one route for all of it."));
+			list.add(Press.main("New run", () -> builder.open(Collections.emptyList())));
+			Set<String> favs = favourites(FARMING);
+			if (!favs.isEmpty())
+			{
+				list.add(Press.button("Make one from your favourites", () -> builder.open(favs)));
+			}
+		}
+		for (PatchGroups.Group g : runs)
+		{
+			String key = "run:" + g.key;
+			// The only one is open from the start.
+			boolean open = expanded.contains(key) != (runs.size() == 1);
+			list.add(card(home.runData(g, open, () -> flip(expanded, key))));
+			if (open)
+			{
+				runInFull(x, g);
+			}
+		}
+	}
+
+	/** Start (and Edit for one made here), then each stop in order with its teleport and patches. */
+	private void runInFull(Extras x, PatchGroups.Group g)
+	{
+		Press start = Press.main("Start run", () -> startRun(g));
+		list.add(OwnRuns.own(g.key) ? HomePage.beside(start, Press.button("Edit", () -> builder.edit(g)), 62) : start);
 		Map<String, PatchView> byId = patchesById(x);
-		List<String> all = farmIds(x, byId, favourites(FARMING)), shown = farmIds(x, byId, x.run());
-		boolean picker = RUN_ORDER.equals(picking);
-		Runnable edit = () -> openPicker(key, RUN_ORDER, shown);
-		if (!section(key, RUN_ORDER, shown.size(), picker || all.isEmpty() ? null : edit, Favourites.groupPin(Favourites.RUN)))
+		int n = 0;
+		for (FarmPlan.Stop s : g.stops)
 		{
-			return;
+			List<PatchView> ps = only(s.ids.stream().map(byId::get).collect(Collectors.toList()), Objects::nonNull);
+			PatchView way = ps.stream().filter(p -> !p.travel.isEmpty()).findFirst().orElse(null);
+			list.add(stopCard(x, new StopView(++n, n + ". " + s.name, new Routines.Tele(way == null ? "" : way.travel, way == null ? "" : way.travelHow,
+				way == null ? "" : way.travelCat, way == null ? "" : way.travelItem)), ps, false));
 		}
-		if (all.isEmpty())
-		{
-			list.add(note("Star patches in the other Farming views to plan a run with them."));
-			return;
-		}
-		if (picker)
-		{
-			patchPicker(x, all, ids -> goals.setFavourites(Favourites.LEFT_OUT, new ArrayList<>(FarmRows.hiddenAfter(ids, x.list(Favourites.LEFT_OUT), picked))));
-			return;
-		}
-		if (shown.size() < all.size())
-		{
-			list.add(Press.button(all.size() - shown.size() + " left out of this run", null, 26, edit));
-		}
-		if (shown.isEmpty())
-		{
-			return;
-		}
-		if (x.stops.isEmpty())
-		{
-			list.add(note("Open Nib Tracker to work out the run; until then each place is a stop."));
-		}
-		farmFavouriteRows(x, byId, shown, true);
 	}
 
 	/**
@@ -1256,7 +1276,7 @@ class GoalsPanel extends PluginPanel
 			Look.BODY, noTele ? Look.FLAME : Look.MUTED, TEXT, 0));
 		for (PatchView v : FarmRows.readyFirst(ps, q -> q.ready))
 		{
-			body.add(cropLine(v.itemId, v.crop, 1, value(v.status, stateColour(v.ready, v.attention, Look.MUTED), v.ready)));
+			body.add(cropLine(v.itemId, v.crop, CROP_TEXT, 2, value(v.status, stateColour(v.ready, v.attention, Look.MUTED), v.ready)));
 		}
 		if (contract && x.contract != null)
 		{
@@ -1280,7 +1300,7 @@ class GoalsPanel extends PluginPanel
 		Color colour = stateColour(v.ready, v.attention, Look.MUTED);
 		if (v.value.length() <= SHORT_VALUE)
 		{
-			return cropLine(v.itemId, v.title, 3, value(v.value, colour, v.ready));
+			return cropLine(v.itemId, v.title, CROP_TEXT, 3, value(v.value, colour, v.ready));
 		}
 		JPanel text = clear(new DynamicGridLayout(0, 1, 0, 2));
 		text.add(new Wrap(v.title, Look.BODY, Look.FG_2, CROP_TEXT, 3));
@@ -1292,12 +1312,12 @@ class GoalsPanel extends PluginPanel
 	}
 
 	/** A line in a stop: a crop's icon, what it is (the patch's crop, the contract), then ready with a ✓ or its time. */
-	JComponent cropLine(int itemId, String text, int maxLines, JLabel value)
+	JComponent cropLine(int itemId, String text, int width, int maxLines, JLabel value)
 	{
 		value.setVerticalAlignment(SwingConstants.TOP);
 		JPanel l = clear(new BorderLayout(6, 0));
 		l.add(cropSlot(itemId), BorderLayout.WEST);
-		l.add(new Wrap(text, Look.BODY, Look.FG_2, CROP_TEXT - value.getPreferredSize().width - 6, maxLines), BorderLayout.CENTER);
+		l.add(new Wrap(text, Look.BODY, Look.FG_2, width - value.getPreferredSize().width - 6, maxLines), BorderLayout.CENTER);
 		l.add(value, BorderLayout.EAST);
 		return l;
 	}
@@ -1373,8 +1393,8 @@ class GoalsPanel extends PluginPanel
 			case ALL_TREES:
 				farmGroup(x, ALL_TREES, Favourites.TREES_PIN, FarmGroups::tree, "No tree patches with timers yet.");
 				break;
-			case RUN_ORDER:
-				runOrderView(x);
+			case MY_RUNS:
+				myRuns(x);
 				break;
 			case CONTRACT:
 				if (x.contract != null)
@@ -1438,8 +1458,10 @@ class GoalsPanel extends PluginPanel
 		}
 		if (picker)
 		{
-			picker(x.allRegions, x.allRegions, Collections.emptyList(),
-				() -> goals.setHiddenRegions(FarmRows.hiddenAfter(x.allRegions, x.hiddenRegions, picked))).forEach(list::add);
+			picker(x.allRegions, x.allRegions, Collections.emptyList(), "Done", () -> {
+				goals.setHiddenRegions(FarmRows.hiddenAfter(x.allRegions, x.hiddenRegions, picked));
+				closePicker();
+			}).forEach(list::add);
 			return;
 		}
 		if (x.allRegions.isEmpty())
@@ -1496,9 +1518,10 @@ class GoalsPanel extends PluginPanel
 		}
 		if (picker)
 		{
-			List<String> all = new ArrayList<>(byId.keySet());
-			all.add(FarmGroups.CONTRACT_ID);
-			patchPicker(x, all, ids -> goals.setFavourites(FARMING, FarmRows.favouritesAfter(favs, ids, picked)));
+			patchPicker(x.patches, x.contract, "Done", ids -> {
+				goals.setFavourites(FARMING, FarmRows.favouritesAfter(favs, ids, picked));
+				closePicker();
+			}).forEach(list::add);
 			return;
 		}
 		if (shown.isEmpty())
@@ -1586,7 +1609,44 @@ class GoalsPanel extends PluginPanel
 		c.barDone = p.ready;
 		c.sub = FarmRows.sub(p.region, p.name, p.travel);
 		c.tooltip = p.travelHow.isEmpty() ? null : tip(p.crop, p.travelHow);
+		c.menu = patchMenu(x, p);
+		c.starMenu = true;
 		return c;
+	}
+
+	/** Everything a patch can be added to, ticked where it is: the favourites, the game screen, and each of the player's own farm runs. */
+	private JPopupMenu patchMenu(Extras x, PatchView p)
+	{
+		JPopupMenu m = new JPopupMenu();
+		m.add(tickItem("Favourite", favourites(FARMING).contains(p.id), () -> goals.toggleFavourite(FARMING, p.id)));
+		String pin = Favourites.patchPin(p.id);
+		m.add(tickItem("On the game screen", x.pins.contains(pin), () -> goals.togglePin(pin)));
+		if (PatchGroups.COMPOST.equals(p.kind))
+		{
+			return m;
+		}
+		m.addSeparator();
+		for (PatchGroups.Group g : only(x.farmRuns, r -> OwnRuns.own(r.key)))
+		{
+			boolean in = g.patches.contains(p.id);
+			JMenuItem i = tickItem("In " + g.name, in, () -> goals.toggleInRun(g.key, p.id));
+			// Taking out the last one would leave no run: Edit deletes it.
+			i.setEnabled(!in || g.patches.size() > 1);
+			m.add(i);
+		}
+		m.add(item("New farm run with this", () -> {
+			openRuns();
+			builder.open(Collections.singletonList(p.id));
+		}));
+		return m;
+	}
+
+	private static JMenuItem tickItem(String text, boolean on, Runnable run)
+	{
+		JMenuItem i = new JCheckBoxMenuItem(text, on);
+		i.setFont(Look.BODY);
+		i.addActionListener(e -> run.run());
+		return i;
 	}
 
 	/**
@@ -1676,8 +1736,10 @@ class GoalsPanel extends PluginPanel
 			ids.add(g.key);
 			labels.add(g.name);
 		});
-		return picker(ids, labels, Collections.emptyList(),
-			() -> goals.setFavourites(Favourites.HIDDEN_RUNS, new ArrayList<>(FarmRows.hiddenAfter(ids, lastExtras.list(Favourites.HIDDEN_RUNS), picked))));
+		return picker(ids, labels, Collections.emptyList(), "Done", () -> {
+			goals.setFavourites(Favourites.HIDDEN_RUNS, new ArrayList<>(FarmRows.hiddenAfter(ids, lastExtras.list(Favourites.HIDDEN_RUNS), picked)));
+			closePicker();
+		});
 	}
 
 	/** Takes a farm run off the first page, or puts it back. */
@@ -1686,17 +1748,17 @@ class GoalsPanel extends PluginPanel
 		goals.toggleFavourite(Favourites.HIDDEN_RUNS, key);
 	}
 
-	/** A picker of patches (and the contract) by kind, each kind with a box that ticks all of it. done is given every id offered. */
-	private void patchPicker(Extras x, Collection<String> offer, Consumer<List<String>> done)
+	/** A picker of patches (and the contract, when there is one) by kind, each kind with a box that ticks all of it. done is given every id offered. */
+	List<JComponent> patchPicker(List<PatchView> patches, FarmGroups.ContractView contract, String save, Consumer<List<String>> done)
 	{
 		List<String> ids = new ArrayList<>(), labels = new ArrayList<>(), kinds = new ArrayList<>();
-		if (x.contract != null && offer.contains(FarmGroups.CONTRACT_ID))
+		if (contract != null)
 		{
 			ids.add(FarmGroups.CONTRACT_ID);
-			labels.add(x.contract.title);
+			labels.add(contract.title);
 			kinds.add(CONTRACT);
 		}
-		byKind(only(new ArrayList<>(patchesById(x).values()), p -> offer.contains(p.id))).forEach((kind, ps) -> {
+		byKind(patches).forEach((kind, ps) -> {
 			ps.sort(Comparator.comparing((PatchView p) -> p.region).thenComparing(p -> p.name));
 			ps.forEach(p -> {
 				ids.add(p.id);
@@ -1704,7 +1766,7 @@ class GoalsPanel extends PluginPanel
 				kinds.add(kind);
 			});
 		});
-		picker(ids, labels, kinds, () -> done.accept(ids)).forEach(list::add);
+		return picker(ids, labels, kinds, save, () -> done.accept(ids));
 	}
 
 	/** Opens the picker on this chip's list with these ticked, unfolding its section. */
@@ -1715,16 +1777,31 @@ class GoalsPanel extends PluginPanel
 		picked.addAll(ticked);
 		pickAnchor = null;
 		collapsed.remove(key);
+		expanded.removeIf(k -> k.startsWith(PICK));
 		redraw();
+	}
+
+	void closePicker()
+	{
+		picking = null;
+		picked.clear();
+		redraw();
+	}
+
+	/** Opens Farming on the player's runs. */
+	void openRuns()
+	{
+		filter.put(FARMING, MY_RUNS);
+		open(FARMING);
 	}
 
 	/**
 	 * The picker, inline under its header: Select all, Clear and Done, then a tick box per row. It stays open between
 	 * clicks (no popup menu to close) and keeps its ticks in the panel until Done, which hands them on and shuts it.
 	 * Shift-click ticks or unticks every row from the last one clicked. With groups (one for each row, those of a group
-	 * together), each group has a box over it that ticks all of it.
+	 * together), each group is one box that ticks all of it, and opens to its rows.
 	 */
-	private List<JComponent> picker(List<String> ids, List<String> labels, List<String> groups, Runnable done)
+	private List<JComponent> picker(List<String> ids, List<String> labels, List<String> groups, String save, Runnable done)
 	{
 		List<JComponent> out = new ArrayList<>();
 		List<JCheckBox> boxes = new ArrayList<>();
@@ -1734,7 +1811,12 @@ class GoalsPanel extends PluginPanel
 			{
 				boxes.get(i).setSelected(picked.contains(ids.get(i)));
 			}
-			heads.forEach((box, of) -> box.setSelected(picked.containsAll(of)));
+			heads.forEach((box, of) -> {
+				long n = of.stream().filter(picked::contains).count();
+				box.setSelected(n == of.size());
+				box.setText(groups.get(ids.indexOf(of.get(0))) + "  ·  " + (n == 0 || n == of.size() ? "" : n + " of ") + of.size());
+			});
+			repaint();
 		};
 		JPanel bar = clear(new GridLayout(1, 3, 4, 0));
 		bar.add(Press.button("Select all", null, 26, () -> {
@@ -1745,22 +1827,16 @@ class GoalsPanel extends PluginPanel
 			picked.removeAll(ids);
 			sync.run();
 		}));
-		bar.add(Press.main("Done", () -> {
-			done.run();
-			picking = null;
-			picked.clear();
-			pickAnchor = null;
-			redraw();
-		}));
+		bar.add(Press.main(save, done));
 		out.add(bar);
-		out.add(note("Shift-click ticks a range."));
+		out.add(note(groups.isEmpty() ? "Shift-click ticks a range." : "Tick a whole kind, or open it to pick single patches."));
 		for (int i = 0; i < ids.size(); i++)
 		{
 			int index = i;
 			if (!groups.isEmpty() && (i == 0 || !groups.get(i).equals(groups.get(i - 1))))
 			{
 				List<String> of = ids.subList(i, groups.lastIndexOf(groups.get(i)) + 1);
-				JCheckBox head = tickBox(groups.get(i) + "  ·  " + of.size(), Look.TITLE, 6);
+				JCheckBox head = tickBox(groups.get(i), Look.TITLE, 6);
 				head.addActionListener(e -> {
 					if (head.isSelected())
 					{
@@ -1773,7 +1849,11 @@ class GoalsPanel extends PluginPanel
 					sync.run();
 				});
 				heads.put(head, of);
-				out.add(head);
+				String key = PICK + groups.get(i);
+				JPanel row = clear(new BorderLayout());
+				row.add(head, BorderLayout.CENTER);
+				row.add(markButton(expanded.contains(key) ? Look.Mark.OPEN : Look.Mark.NEXT, "Pick single patches", () -> flip(expanded, key)), BorderLayout.EAST);
+				out.add(row);
 			}
 			JCheckBox box = tickBox(labels.get(i), Look.BODY, groups.isEmpty() ? 6 : 20);
 			box.addActionListener(e -> {
@@ -1784,13 +1864,16 @@ class GoalsPanel extends PluginPanel
 				sync.run();
 			});
 			boxes.add(box);
-			out.add(box);
+			if (groups.isEmpty() || expanded.contains(PICK + groups.get(i)))
+			{
+				out.add(box);
+			}
 		}
 		sync.run();
 		return out;
 	}
 
-	private static JCheckBox tickBox(String text, Font font, int indent)
+	static JCheckBox tickBox(String text, Font font, int indent)
 	{
 		JCheckBox box = new JCheckBox(text);
 		box.setFont(font);
@@ -1877,7 +1960,7 @@ class GoalsPanel extends PluginPanel
 	}
 
 	/** Puts something on the game screen or takes it off: what's right-clicked itself, or the kind of thing named. */
-	private JMenuItem pinItem(String pin, String what, boolean pinned)
+	JMenuItem pinItem(String pin, String what, boolean pinned)
 	{
 		return item(pinned ? "Remove" + what + " from game screen" : "Show" + what + " on game screen", () -> goals.togglePin(pin));
 	}
@@ -2100,8 +2183,8 @@ class GoalsPanel extends PluginPanel
 		JPanel body = clear(new DynamicGridLayout(0, 1, 0, 2));
 
 		boolean impliedFav = c.fav && GOALS.equals(view) && STARRED.equals(filter.get(GOALS));
-		JLabel star = glyph(true, c.fav, "Add to favourites", "Remove from favourites",
-			c.favTab == null ? null : () -> goals.toggleFavourite(c.favTab, c.id));
+		JLabel star = c.starMenu ? glyph(true, c.fav, "Favourite, game screen and farm runs", null, () -> c.menu.show(p, p.getWidth() - 40, p.getHeight() - 8))
+			: glyph(true, c.fav, "Add to favourites", "Remove from favourites", c.favTab == null ? null : () -> goals.toggleFavourite(c.favTab, c.id));
 		JLabel pin = glyph(false, c.pinned, "Show on game screen", "Remove from game screen",
 			c.pinId == null ? null : () -> goals.togglePin(c.pinId));
 		Runnable hideGlyphs = () -> {
@@ -2287,7 +2370,7 @@ class GoalsPanel extends PluginPanel
 	/**
 	 * ★ or ▣ at 14px, with its own tooltip. A click on it is its own (the row's click, its wiki link, doesn't fire) and
 	 * flips it at once; the redraw after the setting is saved agrees. With nothing to toggle, an empty space of the same
-	 * size, so values still line up.
+	 * size, so values still line up. With no removeTip it opens something, so it stays as it is.
 	 */
 	private static JLabel glyph(boolean star, boolean on, String addTip, String removeTip, Runnable toggle)
 	{
@@ -2302,7 +2385,7 @@ class GoalsPanel extends PluginPanel
 		Glyph icon = new Glyph(star, on);
 		g.setIcon(icon);
 		g.putClientProperty(Glyph.class, icon);
-		g.setToolTipText(on ? removeTip : addTip);
+		g.setToolTipText(on && removeTip != null ? removeTip : addTip);
 		g.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
 		g.addMouseListener(new MouseAdapter()
 		{
@@ -2318,8 +2401,8 @@ class GoalsPanel extends PluginPanel
 				e.consume();
 				if (SwingUtilities.isLeftMouseButton(e) && g.contains(e.getPoint()))
 				{
-					icon.on = !icon.on;
-					g.setToolTipText(icon.on ? removeTip : addTip);
+					icon.on ^= removeTip != null;
+					g.setToolTipText(icon.on && removeTip != null ? removeTip : addTip);
 					g.repaint();
 					SwingUtilities.invokeLater(toggle);
 				}

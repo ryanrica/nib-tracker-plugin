@@ -30,17 +30,6 @@ public class FavouritesTest
 	}
 
 	@Test
-	public void aFavouriteLeftOutOfTheRunIsStillAFavourite()
-	{
-		GoalsPanel.Extras x = new GoalsPanel.Extras();
-		x.favourites.put(GoalsPanel.FARMING, set("herb1", "tree1", "herb2"));
-		assertEquals(set("herb1", "tree1", "herb2"), x.run());
-		x.favourites.put(Favourites.LEFT_OUT, set("tree1"));
-		assertEquals(set("herb1", "herb2"), x.run());
-		assertEquals(set("herb1", "tree1", "herb2"), x.list(GoalsPanel.FARMING));
-	}
-
-	@Test
 	public void oldPinsStillParse()
 	{
 		assertTrue(Favourites.isLegacyKindPin("farming:Herbs"));

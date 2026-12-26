@@ -2,6 +2,7 @@ package com.nibtracker;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -29,15 +30,16 @@ final class PatchGroups
 		/* "22m" until the first is ready, or what to say with no timer (Growing); empty once one is ready. */
 		String wait = "";
 		int itemId;
-		/* Saved on the website, so it can be started from here. */
+		/* Saved on the website, which has its gear. */
 		boolean saved;
-		/* Its patches' ids. */
+		/* Its patches' ids, and its stops in the order to do them (see FarmPlan). */
 		final Set<String> patches = new HashSet<>();
+		List<FarmPlan.Stop> stops = Collections.emptyList();
 		private long soonest;
 	}
 
 	/* Always being filled or emptied, and on the way of every herb run: not a run of its own. */
-	private static final String COMPOST = "compost";
+	static final String COMPOST = "compost";
 
 	private static final Comparator<Group> READY_FIRST = Comparator.comparing((Group g) -> g.ready == 0).thenComparing(g -> g.soonest).thenComparing(g -> g.name);
 
@@ -51,8 +53,11 @@ final class PatchGroups
 		return !p.run.isEmpty() ? p.run : !p.kind.isEmpty() ? p.kind : p.kindLabel;
 	}
 
-	/** The runs saved on the website, and what's in none of them by kind: ready ones first, then the soonest. */
-	static List<Group> of(Collection<Routines.Patch> farm, List<Routines.Run> saved, long now)
+	/**
+	 * The player's own runs and those saved on the website, and what's in none of them by kind: ready ones first, then the
+	 * soonest. An own run kept off the first page leaves its patches with their kinds, so they still show there.
+	 */
+	static List<Group> of(Collection<Routines.Patch> farm, List<Routines.Run> saved, Set<String> hidden, long now)
 	{
 		List<Routines.Patch> rest = new ArrayList<>(farm);
 		List<Group> out = new ArrayList<>();
@@ -60,9 +65,17 @@ final class PatchGroups
 		{
 			List<Routines.Patch> ps = farm.stream().filter(p -> r.patches.stream().anyMatch(q -> SentRun.of(q, p))).collect(Collectors.toList());
 			Group g = group(r.id, r.name, r.patches.get(0)[1], ps, now);
-			g.saved = true;
+			g.saved = !OwnRuns.own(r.id);
+			if (!g.saved)
+			{
+				// Also those with nothing in them now, such as bird houses left empty.
+				r.patches.forEach(q -> g.patches.add(q[0] + "|" + q[2] + "|" + q[1]));
+			}
 			out.add(g);
-			rest.removeAll(ps);
+			if (g.saved || !hidden.contains(g.key))
+			{
+				rest.removeAll(ps);
+			}
 		}
 		out.addAll(of(rest, now));
 		out.sort(READY_FIRST);
@@ -128,10 +141,11 @@ final class PatchGroups
 		List<String> labels = ps.stream()
 			.sorted(Comparator.comparing((Routines.Patch p) -> !p.kind.equals(key)).thenComparing(p -> p.kindLabel))
 			.map(p -> p.kindLabel).filter(l -> !l.isEmpty()).distinct().collect(Collectors.toList());
-		if (labels.isEmpty())
-		{
-			return "Patches";
-		}
+		return labels.isEmpty() ? "Patches" : join(labels);
+	}
+
+	static String join(List<String> labels)
+	{
 		StringBuilder out = new StringBuilder(labels.get(0));
 		for (int i = 1; i < labels.size(); i++)
 		{

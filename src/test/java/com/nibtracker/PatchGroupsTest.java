@@ -87,9 +87,26 @@ public class PatchGroupsTest
 		List<PatchGroups.Group> all = PatchGroups.of(Arrays.asList(
 			patch("tree", "tree", "Trees", "growing", NOW + 22 * MIN),
 			patch("herb", "herb", "Herbs", "ready", 0),
-			patch("herb", "allotment", "Allotments", "ready", 0)), saved, NOW);
+			patch("herb", "allotment", "Allotments", "ready", 0)), saved, Collections.emptySet(), NOW);
 		assertEquals("Allotments 1/1; Morning 1/2; Vines ", names(all));
 		assertEquals(Arrays.asList(false, true, true), all.stream().map(g -> g.saved).collect(Collectors.toList()));
 		assertEquals(2, all.get(1).patches.size());
+	}
+
+	@Test
+	public void anOwnRunCountsAsOneAndGivesItsPatchesBackWhenItsHidden()
+	{
+		List<Routines.Patch> farm = Arrays.asList(
+			patch("tree", "tree", "Trees", "ready", 0),
+			patch("birdhouse", "birdhouse", "Bird houses", "growing", NOW + 5 * MIN),
+			patch("herb", "herb", "Herbs", "growing", NOW + MIN));
+		List<Routines.Run> own = Collections.singletonList(new Routines.Run("mine:1", "Trees and bird houses", Arrays.asList(
+			new String[]{"Catherby", "tree", "Trees"}, new String[]{"Catherby", "birdhouse", "Bird houses"}, new String[]{"Lumbridge", "tree", ""})));
+		List<PatchGroups.Group> all = PatchGroups.of(farm, own, Collections.emptySet(), NOW);
+		assertEquals("Trees and bird houses 1/2; Herbs 1m", names(all));
+		assertEquals(3, all.get(0).patches.size());
+		assertEquals(false, all.get(0).saved);
+		assertEquals("Trees 1/1; Trees and bird houses 1/2; Herbs 1m; Bird houses 5m",
+			names(PatchGroups.of(farm, own, Collections.singleton("mine:1"), NOW)));
 	}
 }
