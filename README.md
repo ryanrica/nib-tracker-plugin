@@ -117,6 +117,8 @@ Tracker** on). Then press **Send to RuneLite** in Nib Tracker and click back int
   bank is open. It has the boss's name, with its pet as the picture. **Bank tag tabs** picks between one tab that each new
   setup replaces and a tab for each boss. They're ordinary tag tabs: change, rename or delete them as you like. Your other
   tabs aren't touched: if you already have one called "vorkath", ours is "vorkath nib".
+  RuneLite shows the same tag tabs on every account, so the plugin lists only the ones you sent while playing the account you're
+  on. The others are back when you log in to theirs, and all of them if you turn the plugin off.
 - **Your whole bank**, laid out on the website, becomes a few tag tabs in the same way, such as "most used", "gear" and
   "supplies", and opens on the first. Sending it again replaces those tabs only. Tag tabs never move anything in your real bank.
 

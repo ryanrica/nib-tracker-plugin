@@ -35,7 +35,7 @@ public class SiteSendsTest
 	private final List<List<String>> asked = new ArrayList<>();
 	private final ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1);
 	private String answer = "{\"ok\":true,\"sends\":[]}";
-	private boolean on = true, sync = true, playing = true, planner = true, bankTags = true;
+	private boolean on = true, sync = true, playing = true, planner = true, bankTags = true, anotherAccount;
 	private String key = "btk_test";
 	private long now = 1_000_000;
 	private String panel, kept = "", keptBank = "", keptRun = "";
@@ -175,6 +175,12 @@ public class SiteSendsTest
 		int bankTabs()
 		{
 			return 2;
+		}
+
+		@Override
+		boolean login()
+		{
+			return anotherAccount;
 		}
 
 		@Override
@@ -387,6 +393,19 @@ public class SiteSendsTest
 		sends.check();
 		assertEquals(new ArrayList<>(Arrays.asList("r1", "s1")), asked.get(1));
 		assertEquals(4, did.size());
+	}
+
+	@Test
+	public void whatOneAccountGotIsNotSentToTheNext()
+	{
+		answer = reply(SETUP, BANK);
+		sends.login();
+		anotherAccount = true;
+		answer = reply();
+		sends.login();
+		assertFalse(panel, panel.contains("vorkath ranged") || panel.contains("tag tabs"));
+		sends.check();
+		assertEquals(Arrays.asList("s1", "b1"), asked.get(1));
 	}
 
 	@Test

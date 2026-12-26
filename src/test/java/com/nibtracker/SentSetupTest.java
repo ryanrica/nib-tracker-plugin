@@ -22,7 +22,7 @@ public class SentSetupTest
 	private final List<String> did = new ArrayList<>();
 	private boolean bankOpen;
 	private boolean bankTags = true;
-	private String active, mine = "", last = "", bank = "";
+	private String active, mine = "", last = "", bank = "", owner = "", away = "", account;
 	private final List<String> tagged = new ArrayList<>();
 	private List<String> tabs = new ArrayList<>(Arrays.asList("herbs"));
 	private NibTrackerConfig.SentTabs sentTabs = NibTrackerConfig.SentTabs.ONE;
@@ -105,12 +105,42 @@ public class SentSetupTest
 		{
 			bank = names;
 		}
+
+		@Override
+		public String sentAccount()
+		{
+			return owner;
+		}
+
+		@Override
+		public void sentAccount(String account)
+		{
+			owner = account;
+		}
+
+		@Override
+		public String sentAway()
+		{
+			return away;
+		}
+
+		@Override
+		public void sentAway(String tabs)
+		{
+			away = tabs;
+		}
 	})
 	{
 		@Override
 		boolean bankOpen()
 		{
 			return bankOpen;
+		}
+
+		@Override
+		String account()
+		{
+			return account;
 		}
 
 		@Override
@@ -122,12 +152,14 @@ public class SentSetupTest
 		@Override
 		void save(Layout l, int icon)
 		{
+			tagged.add(l.getTag());
 			did.add("save " + l.getTag() + " " + Arrays.toString(l.getLayout()) + " " + icon);
 		}
 
 		@Override
 		void remove(String tab)
 		{
+			tagged.remove(tab);
 			did.add("remove " + tab);
 		}
 
@@ -438,6 +470,129 @@ public class SentSetupTest
 		assertEquals(null, active);
 		assertEquals(Arrays.asList("herbs", "vorkath"), tabs);
 		assertEquals("unregister vorkath", did.get(did.size() - 1));
+	}
+
+	private boolean login(String who)
+	{
+		account = who;
+		return setup.login();
+	}
+
+	private void assertTabs(String... names)
+	{
+		assertEquals(Arrays.asList(names), tabs);
+	}
+
+	@Test
+	public void eachAccountSeesItsOwnTabs()
+	{
+		tabs = new ArrayList<>(Arrays.asList("herbs", "runes"));
+		assertFalse(login("main"));
+		setup.show("Vorkath", 1, gear());
+		setup.showBank(wholeBank("Most used", "Gear"));
+		tabs = new ArrayList<>(Arrays.asList("vorkath", "herbs", "most used", "gear", "runes")); // the player's own order
+		did.clear();
+		assertTrue(login("iron"));
+		assertTabs("herbs", "runes");
+		assertEquals(null, setup.tab());
+		assertEquals(0, setup.bankTabs());
+		setup.show("Zulrah", 1, gear());
+		setup.showBank(wholeBank("Skilling"));
+		assertTabs("herbs", "runes", "zulrah", "skilling");
+		login("main");
+		assertTabs("vorkath", "herbs", "most used", "gear", "runes");
+		assertEquals(2, setup.bankTabs());
+		assertTrue(did.toString(), did.stream().noneMatch(d -> d.startsWith("remove")));
+		setup.show("Hydra", 1, gear()); // still in place of the main's last boss
+		assertTabs("hydra", "herbs", "most used", "gear", "runes");
+		login("iron");
+		assertTabs("herbs", "runes", "zulrah", "skilling");
+		assertFalse(login("iron"));
+	}
+
+	@Test
+	public void theSameBossOnTwoAccountsIsTwoTabs()
+	{
+		login("main");
+		setup.show("Vorkath", 1, gear());
+		login("iron");
+		setup.show("Vorkath", 1, gear());
+		assertTabs("herbs", "vorkath nib");
+		login("main");
+		assertTabs("herbs", "vorkath");
+	}
+
+	@Test
+	public void theFirstAccountToPlayGetsTheTabsFromBefore()
+	{
+		setup.show("Vorkath", 1, gear());
+		login("main");
+		assertTabs("herbs", "vorkath");
+		assertEquals("vorkath", setup.tab());
+		login("iron");
+		assertTabs("herbs");
+		login("main");
+		assertTabs("herbs", "vorkath");
+	}
+
+	@Test
+	public void thePlayersOwnChangesHoldForEveryAccount()
+	{
+		login("main");
+		setup.show("Vorkath", 1, gear());
+		setup.showBank(wholeBank("Gear"));
+		tabs.remove("gear");
+		login("iron");
+		tabs = new ArrayList<>(Arrays.asList("runes", "vorkath")); // deleted one, made two, one named as the main's
+		login("main");
+		assertTabs("runes", "vorkath");
+		setup.show("Zulrah", 1, gear());
+		assertTabs("runes", "vorkath", "zulrah");
+		assertFalse(did.toString(), did.contains("remove vorkath"));
+		login("iron");
+		assertTabs("runes", "vorkath");
+	}
+
+	@Test
+	public void withTheBankOpenTheTabsChangeAsItCloses()
+	{
+		login("main");
+		setup.show("Vorkath", 1, gear());
+		openBank();
+		login("iron");
+		assertTabs("herbs", "vorkath");
+		closeBank();
+		assertTabs("herbs");
+	}
+
+	@Test
+	public void switchedOffEveryAccountsTabsAreBackInTheList()
+	{
+		login("main");
+		setup.show("Vorkath", 1, gear());
+		setup.showBank(wholeBank("Gear"));
+		login("iron");
+		setup.show("Zulrah", 1, gear());
+		setup.stop();
+		assertEquals(4, tabs.size());
+		assertTrue(tabs.toString(), tabs.containsAll(Arrays.asList("herbs", "vorkath", "gear", "zulrah")));
+		tabs.remove("gear");
+		login("iron");
+		assertTabs("herbs", "zulrah");
+		login("main");
+		assertTabs("herbs", "vorkath");
+	}
+
+	@Test
+	public void noOneElsesListIsWrittenWithoutATabToMove()
+	{
+		tabs = Collections.unmodifiableList(tabs);
+		List<String> before = tabs;
+		login("main");
+		login("iron");
+		login(null);
+		setup.stop();
+		assertTrue(tabs == before);
 	}
 
 	@Test

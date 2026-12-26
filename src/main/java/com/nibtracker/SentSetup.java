@@ -3,6 +3,7 @@ package com.nibtracker;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +37,8 @@ import net.runelite.client.util.Text;
  * What the player sent from the website for their bank, kept as tag tabs by RuneLite's own Bank Tags plugin: the same tags,
  * layout and tab its own Import tag tab makes. A gear setup is one tab, named after the boss; a whole bank is a few. It keeps
  * a list of the tabs it made and writes to no other: where the player has a tab of that name already, this one gets another.
+ * RuneLite has one list of tabs for every account, so an account's tabs leave the list while another plays; their items and
+ * layout stay saved.
  * Client thread only.
  */
 @Singleton
@@ -81,11 +84,106 @@ class SentSetup
 		mine().forEach(this::register);
 	}
 
+	/** Every account's tabs go back in the list: with the plugin off, nothing else would. */
 	void stop()
 	{
 		bankClosed();
+		if (!config.sentAccount().isEmpty())
+		{
+			List<String> tabs = new ArrayList<>(tabs());
+			Map<String, String[]> away = away();
+			putAway(away, tabs);
+			away.values().forEach(a -> putBack(a, tabs));
+			config.sentAccount("");
+			saveAll(away, tabs);
+		}
 		registered.forEach(this::unregister);
 		registered.clear();
+	}
+
+	/** Whether another account than the last is playing: its own tabs are in the list from here. */
+	boolean login()
+	{
+		String last = config.sentAccount();
+		if (!bankOpen())
+		{
+			bankClosed();
+		}
+		return !last.isEmpty() && !last.equals(config.sentAccount());
+	}
+
+	/** Takes the last account's tabs out of the list and puts this one's back. Tabs from before that are the first account's to play. */
+	private void switchAccount()
+	{
+		String last = config.sentAccount(), account = account();
+		if (account == null || account.equals(last))
+		{
+			return;
+		}
+		List<String> tabs = new ArrayList<>(tabs());
+		Map<String, String[]> away = away();
+		if (last.isEmpty())
+		{
+			// The plugin was off, with all of them in the list: some may have been deleted.
+			away.values().forEach(a -> a[1] = Text.toCSV(Text.fromCSV(a[1]).stream().filter(tabs::remove).collect(Collectors.toList())));
+		}
+		else
+		{
+			putAway(away, tabs);
+			clear();
+		}
+		String[] mine = away.remove(account);
+		if (mine != null)
+		{
+			putBack(mine, tabs);
+			config.sentTabNames(mine[1]);
+			config.sentTab(mine[2]);
+			config.sentBankTabs(mine[3]);
+		}
+		config.sentAccount(account);
+		saveAll(away, tabs);
+		mine().forEach(this::register);
+	}
+
+	private void putAway(Map<String, String[]> away, List<String> tabs)
+	{
+		Set<String> mine = mine();
+		away.put(config.sentAccount(), new String[]{config.sentAccount(), Text.toCSV(mine), config.sentTab(), config.sentBankTabs(), Text.toCSV(tabs)});
+		tabs.removeAll(mine);
+		config.sentTabNames("");
+		config.sentTab("");
+		config.sentBankTabs("");
+	}
+
+	/** Each goes after the tab it followed. One that's in the list already is the player's: they made it while this was away. */
+	private static void putBack(String[] away, List<String> tabs)
+	{
+		List<String> mine = new ArrayList<>(Text.fromCSV(away[1])), then = Text.fromCSV(away[4]);
+		mine.removeAll(tabs);
+		away[1] = Text.toCSV(mine);
+		for (int i = 0; i < then.size(); i++)
+		{
+			if (mine.contains(then.get(i)))
+			{
+				tabs.add(i == 0 ? 0 : tabs.indexOf(then.get(i - 1)) + 1, then.get(i));
+			}
+		}
+	}
+
+	/* By account, a line each: the account, its tabs, the last setup's, the last whole bank's, and the player's whole list then. */
+	private Map<String, String[]> away()
+	{
+		return Arrays.stream(config.sentAway().split("\n")).map(a -> a.split("/", 5)).filter(a -> a.length == 5)
+			.collect(Collectors.toMap(a -> a[0], a -> a, (a, b) -> b, LinkedHashMap::new));
+	}
+
+	private void saveAll(Map<String, String[]> away, List<String> tabs)
+	{
+		config.sentAway(away.values().stream().map(a -> String.join("/", a)).collect(Collectors.joining("\n")));
+		if (!tabs.equals(tabs()))
+		{
+			saveTabs(tabs);
+		}
 	}
 
 	/** Saves a setup as a tab and opens it with the bank. False when Bank Tags is off. */
@@ -271,6 +369,12 @@ class SentSetup
 
 	void bankClosed()
 	{
+		saveNew();
+		switchAccount();
+	}
+
+	private void saveNew()
+	{
 		List<String> tabs = new ArrayList<>(tabs());
 		unlisted.removeAll(tabs);
 		if (unlisted.isEmpty() && dropped.isEmpty())
@@ -369,7 +473,19 @@ class SentSetup
 
 	void saveTabs(List<String> tabs)
 	{
+		// Bank Tags opens the tab the player last had open, also one that's not in the list any more.
+		String lastOpen = configManager.getConfiguration(BankTagsPlugin.CONFIG_GROUP, "tab");
+		if (!tabs.contains(lastOpen) && tabs().contains(lastOpen))
+		{
+			configManager.unsetConfiguration(BankTagsPlugin.CONFIG_GROUP, "tab");
+		}
 		configManager.setConfiguration(BankTagsPlugin.CONFIG_GROUP, BankTagsPlugin.TAG_TABS_CONFIG, Text.toCSV(tabs));
+	}
+
+	/** The account playing, by RuneLite's own name for it, or null. A league or Deadman character counts as another. */
+	String account()
+	{
+		return configManager.getRSProfileKey();
 	}
 
 	boolean bankOpen()

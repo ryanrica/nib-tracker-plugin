@@ -212,6 +212,12 @@ class SiteSends
 
 	void login()
 	{
+		if (setup.login())
+		{
+			setupName = null;
+			bankName = null;
+			show();
+		}
 		ask(false);
 	}
 

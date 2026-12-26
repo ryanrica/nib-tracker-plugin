@@ -146,6 +146,31 @@ public interface NibTrackerConfig extends Config
 	{
 	}
 
+	/* Whose tabs those are, and what was put away for the player's other accounts (see SentSetup). */
+	String SENT_ACCOUNT = "sentAccount", SENT_AWAY = "sentAway";
+
+	@ConfigItem(keyName = SENT_ACCOUNT, name = "", description = "", hidden = true)
+	default String sentAccount()
+	{
+		return "";
+	}
+
+	@ConfigItem(keyName = SENT_ACCOUNT, name = "", description = "", hidden = true)
+	default void sentAccount(String account)
+	{
+	}
+
+	@ConfigItem(keyName = SENT_AWAY, name = "", description = "", hidden = true)
+	default String sentAway()
+	{
+		return "";
+	}
+
+	@ConfigItem(keyName = SENT_AWAY, name = "", description = "", hidden = true)
+	default void sentAway(String tabs)
+	{
+	}
+
 	/* The last farm run and which of its stops are done, so a restart carries on. */
 	String SENT_RUN = "sentRun";
 
