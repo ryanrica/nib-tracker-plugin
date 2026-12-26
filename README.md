@@ -23,7 +23,8 @@ Click the Nib Tracker logo on RuneLite's sidebar. The first page says what to do
 - **One bright card**: the route or farm run you're on, with the step to do now. With neither, it's the farm run that's ready,
   or your daily tasks.
 - **Farm runs**: your patches as the runs they're done in (herbs with the allotments and flowers beside them, trees, bird
-  houses...), ready ones first and then the soonest. Click one for its patches. The runs you save on the website are listed by
+  houses...), ready ones first and then the soonest. Click one to see its places under it. **Edit**
+  picks which runs show here (or open one and press **Hide run**), and the number at the top counts only those. The runs you save on the website are listed by
   name, and **Start run** shows the way with their gear as a bank tab, leaving out stops that are still growing.
 - **Working on**: the goals you last got further with, latest first. Your current Slayer task is one of them.
 
@@ -41,7 +42,8 @@ one to mark it done. **Farming** lists your patches and bird houses by region, s
 right-click to choose which regions to show. Its buttons show one kind of patch at a time, each saying where it is and the
 teleport to use. **Run order** lists your favourite patches as one farm run over every kind at once: a card per place, in the
 order Nib Tracker's farm run planner works out with your bank, with the teleport to use there and what's ready (a favourite
-Farming Guild contract sits at the bottom of the Farming Guild's card). Farm timers come from RuneLite's Time Tracking plugin.
+Farming Guild contract sits at the bottom of the Farming Guild's card). **Edit** there ticks which of them go in the run, a kind
+at a time or one by one; the rest stay favourites. Farm timers come from RuneLite's Time Tracking plugin.
 Both can be turned off under **Goals** in the plugin settings, where **Teleports to skip** (Book of the dead, say, when it's out
 of charges) makes each stop use its next best teleport instead.
 
@@ -60,8 +62,9 @@ task, a patch or a whole kind of patch. **On-screen style** in the settings pick
 - **Compact** (the default): a small square each, its picture over a number, such as kills left, patches ready, or how many of a
   daily item you can claim.
 - **Detailed**: a slim line each, with its name, its number and a progress bar.
+- **Classic**: its picture with a word or two beside it, such as Due or 3 ready.
 
-A route or a farm run follows the same setting: the step to do now on one line, or that with the place, what comes after and how
+A route or a farm run follows the same setting: the step to do now on one line, or (Detailed) that with the place, what comes after and how
 far along you are. Hover over anything for the rest. Finished goals, and daily tasks once they're done, leave the screen by
 themselves. Hold Alt to move it, and pick the size in the settings. **Favourites titles on screen** can be turned off to drop
 the line above favourites. Right-click something in the panel again to take it off.

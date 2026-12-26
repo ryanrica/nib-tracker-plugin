@@ -49,6 +49,18 @@ public class PatchGroupsTest
 	}
 
 	@Test
+	public void aHiddenRunsPatchesArentCounted()
+	{
+		List<Routines.Patch> farm = Arrays.asList(
+			patch("tree", "tree", "Trees", "ready", 0),
+			patch("herb", "herb", "Herbs", "ready", 0),
+			patch("birdhouse", "birdhouse", "Bird houses", "ready", 0));
+		List<PatchGroups.Group> runs = PatchGroups.of(farm, NOW);
+		assertEquals(farm, PatchGroups.without(farm, runs, Collections.emptySet()));
+		assertEquals(farm.subList(0, 2), PatchGroups.without(farm, runs, Collections.singleton("birdhouse")));
+	}
+
+	@Test
 	public void whatNeedsYouIsCounted()
 	{
 		PatchGroups.Group g = PatchGroups.of(Arrays.asList(

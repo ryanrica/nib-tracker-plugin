@@ -308,10 +308,12 @@ public interface NibTrackerConfig extends Config
 		/** A slim line each: icon, name, value and a progress bar. */
 		DETAILED,
 		/** Small squares: icon and value only, details on hover. */
-		COMPACT
+		COMPACT,
+		/** The icon with a word or two beside it: Due, 3 ready. */
+		CLASSIC
 	}
 
-	@ConfigItem(keyName = "overlayStyle", name = "On-screen style", description = "Compact shows a small square each, with its icon and number; Detailed shows a slim line each, with its name and progress (hover over either for more)", section = goals, position = 33)
+	@ConfigItem(keyName = "overlayStyle", name = "On-screen style", description = "Compact shows a small square each, with its icon and number; Detailed shows a slim line each, with its name and progress; Classic shows its icon and a word (Due, 3 ready). Hover over any of them for more.", section = goals, position = 33)
 	default OverlayStyle overlayStyle()
 	{
 		return OverlayStyle.COMPACT;

@@ -82,6 +82,10 @@ public class OverlayBoxesTest
 		assertEquals("12m", GoalOverlay.shorten("12m", .1));
 		assertEquals("Begun", GoalOverlay.shorten("In progress", -1));
 		assertEquals("60", GoalOverlay.shorten("60", -1));
+		// Classic has room for the whole of it.
+		assertEquals("3 ready", GoalOverlay.words("3 ready"));
+		assertEquals("Ready", GoalOverlay.words("Ready · then see Guildmaster Jane"));
+		assertEquals("14h 3m", GoalOverlay.words("Resets in 14h 3m"));
 	}
 
 	private static Routines.Patch patch(String region, String name)

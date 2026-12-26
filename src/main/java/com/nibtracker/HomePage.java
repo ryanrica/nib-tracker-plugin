@@ -9,13 +9,20 @@ import java.awt.GridLayout;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import javax.swing.Icon;
 import javax.swing.ImageIcon;
 import javax.swing.JComponent;
+import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
 import javax.swing.border.EmptyBorder;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.client.ui.DynamicGridLayout;
@@ -23,18 +30,22 @@ import net.runelite.client.util.LinkBrowser;
 
 /**
  * The panel's first page: four numbers that open their pages, one bright card for what to do next (a route or a farm run you're
- * on, else patches that are ready, else daily tasks), your patches run by run, and the goals you last got further with.
+ * on, else patches that are ready, else daily tasks), your patches run by run (the runs you choose, each opening where it is),
+ * and the goals you last got further with.
  * Swing thread only.
  */
 final class HomePage
 {
 	private static final int RUNS = 5, GOALS = 3;
 	private static final int PICTURE = 38;
+	/* The picker of which farm runs show here. */
+	private static final String RUNS_SHOWN = "Farm runs shown";
 	private static final String FARM_PAGE = NibTrackerApi.SITE + "/#farm";
 
 	private final GoalsPanel panel;
 	/* What the player has open below the first few runs, and the order things were last shown in (see settle). */
 	private boolean allRuns;
+	private String openRun = "";
 	private List<String> runOrder = Collections.emptyList();
 	private List<String> goalOrder = Collections.emptyList();
 
@@ -51,7 +62,9 @@ final class HomePage
 		out.add(gap(2));
 
 		boolean route = sent != null && sent.route != null;
-		List<PatchGroups.Group> runs = settle(x.farmOn ? x.farmRuns : Collections.emptyList(), g -> g.key, runOrder);
+		Set<String> hidden = x.list(Favourites.HIDDEN_RUNS);
+		List<PatchGroups.Group> all = x.farmOn ? x.farmRuns : Collections.emptyList();
+		List<PatchGroups.Group> runs = settle(all.stream().filter(g -> !hidden.contains(g.key)).collect(Collectors.toList()), g -> g.key, runOrder);
 		runOrder = keys(runs, g -> g.key);
 		PatchGroups.Group top = !route && !runs.isEmpty() && runs.get(0).ready > 0 ? runs.get(0) : null;
 		long due = due(x);
@@ -67,26 +80,36 @@ final class HomePage
 		{
 			sent(out, sent, route);
 		}
-		if (!runs.isEmpty())
+		if (!all.isEmpty())
 		{
-			out.add(GoalsPanel.head("Farm runs", "Plan a run", () -> LinkBrowser.browse(FARM_PAGE)));
-			if (top != null)
-			{
-				out.add(runCard(top));
-			}
-			runs(out, runs, top);
+			farmRuns(out, all, runs, top, x);
 		}
 		workingOn(out, layout, x);
 		return out;
 	}
 
-	private void runs(List<JComponent> out, List<PatchGroups.Group> runs, PatchGroups.Group top)
+	private void farmRuns(List<JComponent> out, List<PatchGroups.Group> all, List<PatchGroups.Group> runs, PatchGroups.Group top, GoalsPanel.Extras x)
 	{
+		int off = all.size() - runs.size();
+		JLabel plan = GoalsPanel.link("Plan a run", () -> LinkBrowser.browse(FARM_PAGE));
+		if (panel.picking(RUNS_SHOWN))
+		{
+			out.add(GoalsPanel.head("Farm runs to show here", plan));
+			out.addAll(panel.runPicker(all));
+			return;
+		}
+		JLabel edit = GoalsPanel.link("Edit", () -> panel.openPicker("", RUNS_SHOWN, keys(runs, g -> g.key)));
+		edit.setToolTipText("Pick which farm runs show here");
+		out.add(GoalsPanel.head(off == 0 ? "Farm runs" : "Farm runs, " + off + " hidden", edit, plan));
+		if (top != null)
+		{
+			out.add(runCard(top, x));
+		}
 		List<PatchGroups.Group> rest = new ArrayList<>(runs);
 		rest.remove(top);
 		// One more is shown rather than hidden behind a button that takes the same room.
 		int shown = allRuns || rest.size() <= RUNS + 1 ? rest.size() : RUNS;
-		rest.subList(0, shown).forEach(g -> out.add(runRow(g)));
+		rest.subList(0, shown).forEach(g -> out.add(g.key.equals(openRun) ? openRow(g, x) : runRow(g)));
 		if (rest.size() > RUNS + 1)
 		{
 			out.add(Press.button(allRuns ? "Show fewer" : rest.size() - shown + " more runs", null, 26, () -> {
@@ -264,10 +287,14 @@ final class HomePage
 		return card;
 	}
 
-	private JComponent runCard(PatchGroups.Group g)
+	private JComponent runCard(PatchGroups.Group g, GoalsPanel.Extras x)
 	{
+		boolean open = g.key.equals(openRun);
 		JPanel card = bright();
-		card.add(summary(g.name, g.ready == 1 ? "1 patch ready" : g.ready + " patches ready", g.itemId, () -> panel.openRun(g.key, g.name)));
+		GoalsPanel.Card c = summary(g.name, g.ready == 1 ? "1 patch ready" : g.ready + " patches ready", g.itemId, () -> toggle(g));
+		c.chevron = open ? Look.Mark.OPEN : Look.Mark.NEXT;
+		c.menu = hideMenu(g);
+		card.add(panel.card(c));
 		boolean here = panel.starts(g);
 		Press start = Press.main(here ? "Start run" : "Start on website", () -> {
 			if (here)
@@ -281,7 +308,11 @@ final class HomePage
 		});
 		start.setToolTipText(here ? "Shows the way, stop by stop, with its gear as a bank tab"
 			: "Opens your farm run on the website: Send to RuneLite there starts it here");
-		card.add(padded(beside(start, Press.button("Patches", () -> panel.openRun(g.key, g.name)), 62)));
+		card.add(padded(beside(start, Press.button("Patches", () -> toggle(g)), 62)));
+		if (open)
+		{
+			inside(card, g, x);
+		}
 		return card;
 	}
 
@@ -289,17 +320,17 @@ final class HomePage
 	{
 		JPanel card = bright();
 		Runnable open = () -> panel.open(GoalsPanel.DAILIES);
-		card.add(summary("Daily tasks", due + " to claim", ItemID.GIANT_STOPWATCH, open));
+		card.add(panel.card(summary("Daily tasks", due + " to claim", ItemID.GIANT_STOPWATCH, open)));
 		card.add(padded(Press.main("See them", open)));
 		return card;
 	}
 
-	private JComponent summary(String title, String sub, int item, Runnable open)
+	private GoalsPanel.Card summary(String title, String sub, int item, Runnable open)
 	{
 		GoalsPanel.Card c = card(item, 28, title, sub, open);
 		c.subColour = Look.FG_2;
 		c.bare = true;
-		return panel.card(c);
+		return c;
 	}
 
 	private GoalsPanel.Card card(int item, int size, String title, String sub, Runnable open)
@@ -316,9 +347,77 @@ final class HomePage
 
 	/* ---- rows */
 
+	private void toggle(PatchGroups.Group g)
+	{
+		openRun = g.key.equals(openRun) ? "" : g.key;
+		panel.redraw();
+	}
+
+	private JPopupMenu hideMenu(PatchGroups.Group g)
+	{
+		JPopupMenu m = new JPopupMenu();
+		m.add(GoalsPanel.item("Hide from this page", () -> panel.hideRun(g.key)));
+		return m;
+	}
+
 	private JComponent runRow(PatchGroups.Group g)
 	{
-		GoalsPanel.Card c = card(g.itemId, 20, g.name, "", () -> panel.openRun(g.key, g.name));
+		return panel.card(runData(g));
+	}
+
+	/** A run's row with its places under it, on the same tile. */
+	private JComponent openRow(PatchGroups.Group g, GoalsPanel.Extras x)
+	{
+		JPanel tile = tile((g2, d) -> Look.box(g2, 0, 0, d.width, d.height, Look.RADIUS, Look.TILE, Look.LINE));
+		GoalsPanel.Card c = runData(g);
+		c.bare = true;
+		c.chevron = Look.Mark.OPEN;
+		boolean start = c.play != null;
+		c.play = null;
+		tile.add(panel.card(c));
+		if (start)
+		{
+			tile.add(padded(Press.main("Start run", () -> panel.startRun(g))));
+		}
+		inside(tile, g, x);
+		return tile;
+	}
+
+	/** Where a run's patches are, ready ones first (each patch by name when they're all in one place), then its own page and hiding it. */
+	private void inside(JPanel tile, PatchGroups.Group g, GoalsPanel.Extras x)
+	{
+		List<GoalsPanel.PatchView> ps = x.patches.stream().filter(p -> g.patches.contains(p.id)).collect(Collectors.toList());
+		boolean one = ps.stream().map(p -> p.region).distinct().count() == 1;
+		Map<String, List<GoalsPanel.PatchView>> places = new LinkedHashMap<>();
+		ps.forEach(p -> places.computeIfAbsent(!one ? p.region : p.name.isEmpty() ? p.crop : p.name, k -> new ArrayList<>()).add(p));
+		JPanel lines = GoalsPanel.clear(new DynamicGridLayout(0, 1, 0, 5));
+		lines.setBorder(new EmptyBorder(places.isEmpty() ? 0 : 6, 39, 0, 10));
+		places.forEach((place, at) -> lines.add(placeLine(place, at)));
+		tile.add(lines);
+		JPanel quiet = GoalsPanel.clear(new GridLayout(1, 2, 6, 0));
+		quiet.setBorder(new EmptyBorder(8, 10, 0, 10));
+		quiet.add(Press.button("All patches", null, 26, () -> panel.openRun(g.key, g.name)));
+		Press hide = Press.button("Hide run", null, 26, () -> panel.hideRun(g.key));
+		hide.setToolTipText("Take it off this page. Edit, above, brings it back.");
+		quiet.add(hide);
+		tile.add(quiet);
+	}
+
+	private JComponent placeLine(String place, List<GoalsPanel.PatchView> at)
+	{
+		long ready = at.stream().filter(p -> p.ready).count();
+		GoalsPanel.PatchView first = at.stream().filter(p -> p.ready).findFirst().orElse(
+			at.stream().filter(p -> p.attention).findFirst().orElse(at.stream().filter(p -> "growing".equals(p.state)).findFirst().orElse(at.get(0))));
+		JComponent line = panel.cropLine(first.itemId, place, 2,
+			GoalsPanel.value(ready > 1 ? ready + " ready" : first.status, GoalsPanel.stateColour(first.ready, first.attention, Look.MUTED), first.ready));
+		line.setToolTipText(GoalsPanel.tip(place, at.stream().map(p -> p.crop + ": " + p.status).collect(Collectors.joining(", "))));
+		return line;
+	}
+
+	private GoalsPanel.Card runData(PatchGroups.Group g)
+	{
+		GoalsPanel.Card c = card(g.itemId, 20, g.name, "", () -> toggle(g));
+		c.menu = hideMenu(g);
 		if (g.ready > 0)
 		{
 			c.sub = g.ready + " ready";
@@ -335,7 +434,7 @@ final class HomePage
 			c.sub = (c.sub.isEmpty() ? "" : c.sub + ", ") + g.attention + (g.attention == 1 ? " needs care" : " need care");
 			c.subColour = g.ready > 0 ? Look.GOOD : Look.BAD;
 		}
-		return panel.card(c);
+		return c;
 	}
 
 	/** A gear setup or a whole bank from the website, when it isn't on the route's own card. */
@@ -362,6 +461,12 @@ final class HomePage
 
 	private static JPanel bright()
 	{
+		return tile((g, d) -> Look.bright(g, d.width, d.height));
+	}
+
+	/** A card that parts are put on, with what's drawn behind them. */
+	private static JPanel tile(BiConsumer<Graphics2D, Dimension> behind)
+	{
 		JPanel p = new JPanel(new DynamicGridLayout(0, 1, 0, 0))
 		{
 			@Override
@@ -369,7 +474,7 @@ final class HomePage
 			{
 				Graphics2D g2 = (Graphics2D) g.create();
 				Look.smooth(g2);
-				Look.bright(g2, getWidth(), getHeight());
+				behind.accept(g2, getSize());
 				g2.dispose();
 			}
 		};

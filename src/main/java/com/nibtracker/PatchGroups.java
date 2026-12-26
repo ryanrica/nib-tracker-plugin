@@ -69,6 +69,13 @@ final class PatchGroups
 		return out;
 	}
 
+	/** The patches less those only in runs the player has hidden: one that's in a run still shown stays. */
+	static List<Routines.Patch> without(Collection<Routines.Patch> farm, List<Group> runs, Set<String> hidden)
+	{
+		Set<String> shown = runs.stream().filter(g -> !hidden.contains(g.key)).flatMap(g -> g.patches.stream()).collect(Collectors.toSet());
+		return farm.stream().filter(p -> shown.contains(p.id())).collect(Collectors.toList());
+	}
+
 	/** Every run with something planted: ready ones first, then the soonest. */
 	static List<Group> of(Collection<Routines.Patch> farm, long now)
 	{

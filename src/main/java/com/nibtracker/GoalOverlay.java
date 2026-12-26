@@ -29,7 +29,7 @@ import net.runelite.client.util.ImageUtil;
 /**
  * What the player chose to show on the game screen (▣ in the panel): goals, daily tasks, patches, the farming contract,
  * groups of patches and favourites lists. Compact is a small square each, its icon and value; Detailed is a slim line each,
- * with its name and how far along it is. A favourites list has its title over it. Hover over an entry for everything (what's
+ * with its name and how far along it is; Classic is its icon with a word or two beside it. A favourites list has its title over it. Hover over an entry for everything (what's
  * left, the whole run, how to get there). Size from the plugin settings; Alt-drag to move. GoalTracker works the entries out
  * once per change and set() groups them; this only draws them.
  */
@@ -53,6 +53,8 @@ class GoalOverlay extends Overlay
 		final String tooltip;
 		/* The value for a small square: up to its first " · " ("Ready · then see Jane..." is "Ready"), in a few letters. */
 		final String shortValue;
+		/* What Classic says beside the icon: Due, 3 ready, 12m. */
+		String words;
 
 		Entry(String box, BufferedImage icon, String title, String value, String detail, double progress, boolean ready, String tooltip)
 		{
@@ -65,14 +67,21 @@ class GoalOverlay extends Overlay
 			this.ready = ready;
 			this.tooltip = tooltip;
 			this.shortValue = shorten(value, progress);
+			this.words = words(value);
 		}
+	}
+
+	/** The value up to its first " · ", without what goes without saying: "120 left" is "120", "Resets in 14h 3m" "14h 3m". */
+	static String words(String value)
+	{
+		int dot = value.indexOf(" · ");
+		return (dot > 0 ? value.substring(0, dot) : value).replaceFirst("^Resets in ", "").replaceFirst(" left$", "");
 	}
 
 	/** "120 left" is "120", "3 ready" "3", "Resets in 14h 3m" "14h", and 4,120/9,000 its percentage. */
 	static String shorten(String value, double progress)
 	{
-		int dot = value.indexOf(" · ");
-		String v = (dot > 0 ? value.substring(0, dot) : value).replaceFirst("^Resets in ", "").replaceFirst(" (left|ready|due)$", "")
+		String v = words(value).replaceFirst(" (ready|due)$", "")
 			.replaceFirst("^(\\d+[dh]) \\d+[hm]$", "$1");
 		return v.length() > 5 && v.contains("/") && progress >= 0 ? Math.round(progress * 100) + "%" : SHORT.getOrDefault(v, v);
 	}
@@ -177,7 +186,7 @@ class GoalOverlay extends Overlay
 			return null;
 		}
 		int size = config.overlaySize().px;
-		boolean compact = config.overlayStyle() == NibTrackerConfig.OverlayStyle.COMPACT;
+		NibTrackerConfig.OverlayStyle style = config.overlayStyle();
 		g.setFont(GameBox.font(size));
 		Point mouse = mousePoint();
 		Rectangle at = getBounds();
@@ -191,7 +200,8 @@ class GoalOverlay extends Overlay
 				width = Math.max(width, d.width);
 				y += d.height + ROW_GAP;
 			}
-			Dimension d = compact ? squares(g, b.entries, size, y, mouse, at) : rows(g, b.entries, size, y, mouse, at);
+			Dimension d = style == NibTrackerConfig.OverlayStyle.COMPACT ? squares(g, b.entries, size, y, mouse, at)
+				: style == NibTrackerConfig.OverlayStyle.CLASSIC ? words(g, b.entries, size, y, mouse, at) : rows(g, b.entries, size, y, mouse, at);
 			width = Math.max(width, d.width);
 			y += d.height + GAP;
 		}
@@ -242,6 +252,28 @@ class GoalOverlay extends Overlay
 		}
 		int across = Math.min(ACROSS, entries.size()), down = (entries.size() + ACROSS - 1) / ACROSS;
 		return new Dimension(across * (side + GAP) - GAP, down * (side + GAP) - GAP);
+	}
+
+	/** Its icon with a word or two beside it, one under the other and all as wide as the longest, with a line for how far along it is. */
+	private Dimension words(Graphics2D g, List<Entry> entries, int size, int y0, Point mouse, Rectangle at)
+	{
+		FontMetrics fm = g.getFontMetrics();
+		int h = GameBox.row(size), icon = GameBox.rowIcon(size), x = GameBox.textX(size), y = y0;
+		int room = entries.stream().mapToInt(e -> fm.stringWidth(e.words)).max().orElse(0);
+		for (Entry e : entries)
+		{
+			GameBox.box(g, 0, y, x + room + GameBox.PAD, h);
+			drawIcon(g, e.icon, 5, y + (h - icon) / 2, icon);
+			boolean bar = e.progress >= 0 && !e.ready;
+			GameBox.text(g, e.words, x, y + (h + fm.getAscent()) / 2 - (bar ? 4 : 1), valueColour(e));
+			if (bar)
+			{
+				GameBox.bar(g, x, y + h - 9, room, e.progress);
+			}
+			hover(e, mouse, at, new Rectangle(0, y, x + room + GameBox.PAD, h));
+			y += h + ROW_GAP;
+		}
+		return new Dimension(x + room + GameBox.PAD, y - ROW_GAP - y0);
 	}
 
 	private static Color valueColour(Entry e)

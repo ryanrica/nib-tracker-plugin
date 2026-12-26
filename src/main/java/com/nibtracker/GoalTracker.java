@@ -649,8 +649,9 @@ class GoalTracker
 				(double) (sorted.size() - dueNow.size()) / sorted.size(), false, tip.toString()));
 		}
 
-		x.farmGroups.addAll(PatchGroups.of(farm, now));
 		x.farmRuns.addAll(PatchGroups.of(farm, feedRuns, now));
+		// The first page's number counts the runs it shows, not the ones kept off it.
+		x.farmGroups.addAll(PatchGroups.of(PatchGroups.without(farm, x.farmRuns, x.list(Favourites.HIDDEN_RUNS)), now));
 		Set<String> hidden = hiddenRegions();
 		Map<String, List<Routines.Patch>> byRegion = new LinkedHashMap<>();
 		for (Routines.Patch p : farm)
@@ -712,7 +713,7 @@ class GoalTracker
 		// data, a contract, or it's pinned or favourited, so it never goes away ("No contract · talk to Jane" when none).
 		int contractItem = farmingTracker.contractItemId();
 		boolean contractKept = pins.contains(FarmGroups.CONTRACT_ID)
-			|| x.favourites.getOrDefault(FARMING_BOX, Collections.emptySet()).contains(FarmGroups.CONTRACT_ID);
+			|| x.list(FARMING_BOX).contains(FarmGroups.CONTRACT_ID);
 		if (contractItem > 0 || !farm.isEmpty() || contractKept)
 		{
 			x.contract = FarmGroups.contractView(FarmGroups.contract(contractItem), farm, now);
@@ -842,7 +843,7 @@ class GoalTracker
 			else if (pin.startsWith(favPrefix))
 			{
 				String tab = pin.substring(favPrefix.length());
-				favouritesBox(tab, x.favourites.getOrDefault(tab, Collections.emptySet()), now, onScreen, x, rows, patches, daily, dueAt);
+				favouritesBox(tab, Favourites.RUN.equals(tab) ? x.run() : x.list(tab), now, onScreen, x, rows, patches, daily, dueAt);
 			}
 		}
 	}
@@ -879,9 +880,10 @@ class GoalTracker
 	private void favouritesBox(String tab, Set<String> favs, long now, List<GoalOverlay.Entry> onScreen, GoalsPanel.Extras x,
 		List<GoalsPanel.Row> rows, Map<String, Routines.Patch> patches, Map<String, Routines.Daily> daily, Map<String, Long> dueAt)
 	{
-		String box = "★ " + tab + " favourites";
+		boolean run = Favourites.RUN.equals(tab);
+		String box = "★ " + (run ? tab : tab + " favourites");
 		List<GoalOverlay.Entry> out = new ArrayList<>();
-		if (FARMING_BOX.equals(tab))
+		if (run || FARMING_BOX.equals(tab))
 		{
 			for (String id : favs)
 			{
@@ -968,8 +970,13 @@ class GoalTracker
 		boolean due = at <= now;
 		int amount = DailySignals.amount(d, client::getVarbitValue);
 		String tip = ColorUtil.wrapWithColorTag(Text.escapeJagex(d.label), TIP_TITLE) + (d.how.isEmpty() ? "" : "</br>" + Text.escapeJagex(d.how));
-		return new GoalOverlay.Entry(box, itemManager.getImage(DailySignals.icon(d)), d.label,
+		GoalOverlay.Entry e = new GoalOverlay.Entry(box, itemManager.getImage(DailySignals.icon(d)), d.label,
 			due && amount > 0 ? String.valueOf(amount) : status(d, at, now), d.how, -1, due, tip);
+		if (due)
+		{
+			e.words = "Due";
+		}
+		return e;
 	}
 
 	/** Due, or when it's next due; a by-approval task (Miscellania) has no timer, so it's Topped up instead. */
