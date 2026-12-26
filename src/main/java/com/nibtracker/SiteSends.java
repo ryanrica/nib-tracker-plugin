@@ -115,6 +115,8 @@ class SiteSends
 	private String onWith;
 	private long askedAt;
 	private boolean asking;
+	/* A saved run to start once the answer being waited for is in, or null. */
+	private String startNext;
 	/* When the website last said whether something was waiting. */
 	private long heardAt;
 	private boolean away;
@@ -345,6 +347,7 @@ class SiteSends
 		String key = key();
 		if (key == null || asking || !playing.getAsBoolean())
 		{
+			startNext = asking && run != null ? run : startNext;
 			return;
 		}
 		cancelLater();
@@ -353,6 +356,12 @@ class SiteSends
 		api.sent(key, new ArrayList<>(have.values()), run, r -> onClient(() -> {
 			asking = false;
 			apply(r, pressed);
+			String next = startNext;
+			startNext = null;
+			if (next != null)
+			{
+				fetch(true, next);
+			}
 		}));
 	}
 
@@ -429,6 +438,7 @@ class SiteSends
 	private void forget()
 	{
 		cancelLater();
+		startNext = null;
 		have.clear();
 		route.clear();
 		run = null;

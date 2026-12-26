@@ -554,6 +554,19 @@ public class SentSetupTest
 	}
 
 	@Test
+	public void aTabKeepsItsPlaceWhenTheOneBeforeItIsGone()
+	{
+		login("main");
+		tabs = new ArrayList<>(Arrays.asList("herbs", "runes", "food"));
+		setup.show("Vorkath", 1, gear());
+		tabs = new ArrayList<>(Arrays.asList("herbs", "runes", "vorkath", "food"));
+		login("iron");
+		tabs.remove("runes");
+		login("main");
+		assertTabs("herbs", "vorkath", "food");
+	}
+
+	@Test
 	public void withTheBankOpenTheTabsChangeAsItCloses()
 	{
 		login("main");

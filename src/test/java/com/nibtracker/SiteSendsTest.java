@@ -41,6 +41,8 @@ public class SiteSendsTest
 	private String panel, kept = "", keptBank = "", keptRun = "";
 	private SentRun shown;
 	private String started;
+	private boolean slow;
+	private Runnable late;
 
 	private final NibTrackerConfig config = new NibTrackerConfig()
 	{
@@ -109,6 +111,11 @@ public class SiteSendsTest
 		{
 			asked.add(new ArrayList<>(have));
 			started = run;
+			if (slow)
+			{
+				late = () -> done.accept(json(answer));
+				return;
+			}
 			done.accept(answer == null ? null : json(answer));
 		}
 	}, config, executor, new SentRoute(null, null, null, null, null, null, null, null, null)
@@ -638,6 +645,19 @@ public class SiteSendsTest
 		assertEquals(new WorldPoint(2643, 3675, 0), s.ways.get(0).land);
 		assertEquals(Arrays.asList("Run", "Board"), s.ways.get(0).steps);
 		assertEquals(0, SiteSends.parse(json(reply(ROUTE.replace("\"p\":0}", "\"p\":0,\"ways\":\"boots\"}")))).size());
+	}
+
+	@Test
+	public void startsASavedRunPressedDuringAnotherCheck()
+	{
+		slow = true;
+		sends.check(null);
+		sends.check("Iron Nib/r1");
+		assertNull(started);
+		slow = false;
+		late.run();
+		assertEquals("Iron Nib/r1", started);
+		assertEquals(2, asked.size());
 	}
 
 	@Test

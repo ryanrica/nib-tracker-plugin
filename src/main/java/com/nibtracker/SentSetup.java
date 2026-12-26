@@ -155,7 +155,7 @@ class SentSetup
 		config.sentBankTabs("");
 	}
 
-	/** Each goes after the tab it followed. One that's in the list already is the player's: they made it while this was away. */
+	/** Each goes after the nearest tab before it that's still there. One that's in the list already is the player's: they made it while this was away. */
 	private static void putBack(String[] away, List<String> tabs)
 	{
 		List<String> mine = new ArrayList<>(Text.fromCSV(away[1])), then = Text.fromCSV(away[4]);
@@ -165,7 +165,12 @@ class SentSetup
 		{
 			if (mine.contains(then.get(i)))
 			{
-				tabs.add(i == 0 ? 0 : tabs.indexOf(then.get(i - 1)) + 1, then.get(i));
+				int before = i - 1;
+				while (before >= 0 && !tabs.contains(then.get(before)))
+				{
+					before--;
+				}
+				tabs.add(before < 0 ? 0 : tabs.indexOf(then.get(before)) + 1, then.get(i));
 			}
 		}
 	}
