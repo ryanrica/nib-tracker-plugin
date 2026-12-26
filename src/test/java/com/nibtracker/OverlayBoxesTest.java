@@ -47,7 +47,7 @@ public class OverlayBoxesTest
 		for (Map.Entry<String, List<GoalOverlay.Entry>> b : boxes)
 		{
 			assertEquals(1, b.getValue().size());
-			// One entry: no title line, so the legacy key never shows and old pins look as before.
+			// No title, so the legacy key never shows.
 			assertNull(GoalOverlay.heading(b.getKey(), b.getValue()));
 		}
 	}
@@ -59,22 +59,33 @@ public class OverlayBoxesTest
 	}
 
 	@Test
-	public void headingCarriesTheReadyOrDueCount()
+	public void onlyAFavouritesListHasATitle()
 	{
-		assertEquals("Farming · 2 ready", GoalOverlay.heading("Farming",
-			Arrays.asList(entry("Farming", "a", true), entry("Farming", "b", true), entry("Farming", "c", false))));
-		assertEquals("Daily tasks · 1 due", GoalOverlay.heading("Daily tasks",
-			Arrays.asList(entry("Daily tasks", "a", true), entry("Daily tasks", "b", false))));
-		assertEquals("Skills", GoalOverlay.heading("Skills",
-			Arrays.asList(entry("Skills", "a", false), entry("Skills", "b", false))));
+		List<GoalOverlay.Entry> farming = Arrays.asList(entry("Farming", "a", true), entry("Farming", "b", true), entry("Farming", "c", false));
+		assertNull(GoalOverlay.heading("Farming", farming));
+		assertEquals("★ Farming favourites · 2 ready", GoalOverlay.heading("★ Farming favourites", farming));
+		assertEquals("★ Daily tasks favourites · 2 due", GoalOverlay.heading("★ Daily tasks favourites", farming));
+		assertEquals("★ Skills favourites", GoalOverlay.heading("★ Skills favourites", Collections.singletonList(entry("", "a", false))));
 	}
 
 	@Test
-	public void aSinglePinIsAOneLineBoxButAFavouritesListKeepsItsTitle()
+	public void valuesShortEnoughForASquare()
 	{
-		assertNull(GoalOverlay.heading("Farming", Collections.singletonList(entry("Farming", "Ranarr", true))));
-		assertEquals("★ Farming favourites · 1 ready", GoalOverlay.heading("★ Farming favourites",
-			Collections.singletonList(entry("★ Farming favourites", "Ranarr", true))));
+		assertEquals("84", GoalOverlay.shorten("84 left", .5));
+		assertEquals("5", GoalOverlay.shorten("5 ready", 1));
+		assertEquals("3", GoalOverlay.shorten("3 due", .5));
+		assertEquals("93/99", GoalOverlay.shorten("93/99", .55));
+		assertEquals("73%", GoalOverlay.shorten("731/1,000", .731));
+		assertEquals("Ready", GoalOverlay.shorten("Ready · then see Guildmaster Jane", 1));
+		assertEquals("14h", GoalOverlay.shorten("Resets in 14h 3m", -1));
+		assertEquals("2d", GoalOverlay.shorten("2d 3h", .1));
+		assertEquals("12m", GoalOverlay.shorten("12m", .1));
+		assertEquals("Begun", GoalOverlay.shorten("In progress", -1));
+		assertEquals("60", GoalOverlay.shorten("60", -1));
+		// Classic has room for the whole of it.
+		assertEquals("3 ready", GoalOverlay.words("3 ready"));
+		assertEquals("Ready", GoalOverlay.words("Ready · then see Guildmaster Jane"));
+		assertEquals("14h 3m", GoalOverlay.words("Resets in 14h 3m"));
 	}
 
 	private static Routines.Patch patch(String region, String name)

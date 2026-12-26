@@ -35,11 +35,14 @@ public class SiteSendsTest
 	private final List<List<String>> asked = new ArrayList<>();
 	private final ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1);
 	private String answer = "{\"ok\":true,\"sends\":[]}";
-	private boolean on = true, sync = true, playing = true, planner = true, bankTags = true;
+	private boolean on = true, sync = true, playing = true, planner = true, bankTags = true, anotherAccount;
 	private String key = "btk_test";
 	private long now = 1_000_000;
 	private String panel, kept = "", keptBank = "", keptRun = "";
 	private SentRun shown;
+	private String started;
+	private boolean slow;
+	private Runnable late;
 
 	private final NibTrackerConfig config = new NibTrackerConfig()
 	{
@@ -104,9 +107,15 @@ public class SiteSendsTest
 	private final SiteSends sends = new SiteSends(new NibTrackerApi(null, new Gson())
 	{
 		@Override
-		void sent(String k, List<String> have, Consumer<JsonObject> done)
+		void sent(String k, JsonObject who, List<String> have, String run, Consumer<JsonObject> done)
 		{
 			asked.add(new ArrayList<>(have));
+			started = run;
+			if (slow)
+			{
+				late = () -> done.accept(json(answer));
+				return;
+			}
 			done.accept(answer == null ? null : json(answer));
 		}
 	}, config, executor, new SentRoute(null, null, null, null, null, null, null, null, null)
@@ -116,6 +125,12 @@ public class SiteSendsTest
 		{
 			did.add("route " + name + " " + to.getX() + "," + to.getY() + "," + to.getPlane());
 			return planner;
+		}
+
+		@Override
+		void trim(SentRun run)
+		{
+			run.trim(Collections.emptyList(), now);
 		}
 
 		@Override
@@ -178,6 +193,12 @@ public class SiteSendsTest
 		}
 
 		@Override
+		boolean login()
+		{
+			return anotherAccount;
+		}
+
+		@Override
 		String tab()
 		{
 			return "vorkath";
@@ -204,7 +225,7 @@ public class SiteSendsTest
 	};
 
 	{
-		sends.start(() -> playing, msg -> did.add("say " + msg), s -> panel = s == null ? "off" : s.toString());
+		sends.start(() -> playing ? new JsonObject() : null, msg -> did.add("say " + msg), s -> panel = s == null ? "off" : s.toString());
 	}
 
 	@After
@@ -353,14 +374,14 @@ public class SiteSendsTest
 	public void checkNowAsksAtOnceAndSaysWhenThereIsNothing()
 	{
 		focus(true);
-		sends.check();
+		sends.check(null);
 		assertEquals(2, asked.size());
 		assertTrue(panel, panel.contains("Nothing new"));
 		answer = null;
-		sends.check();
+		sends.check(null);
 		assertTrue(panel, panel.contains("Website not reached"));
 		answer = "{\"ok\":false,\"error\":\"bad_key\"}";
-		sends.check();
+		sends.check(null);
 		assertTrue(panel, panel.contains("plugin key"));
 	}
 
@@ -368,7 +389,7 @@ public class SiteSendsTest
 	public void checkNowBeforeLoggingInSaysSo()
 	{
 		playing = false;
-		sends.check();
+		sends.check(null);
 		assertEquals(0, asked.size());
 		assertTrue(panel, panel.contains("Log in"));
 	}
@@ -384,9 +405,22 @@ public class SiteSendsTest
 		assertTrue(did.toString(), did.contains("say Nib Tracker: \"vorkath ranged\" is in your bank as the tag tab \"vorkath\"."));
 		assertTrue(panel, panel.contains("Vorkath") && panel.contains("vorkath ranged"));
 		answer = reply();
-		sends.check();
+		sends.check(null);
 		assertEquals(new ArrayList<>(Arrays.asList("r1", "s1")), asked.get(1));
 		assertEquals(4, did.size());
+	}
+
+	@Test
+	public void whatOneAccountGotIsNotSentToTheNext()
+	{
+		answer = reply(SETUP, BANK);
+		sends.login();
+		anotherAccount = true;
+		answer = reply();
+		sends.login();
+		assertFalse(panel, panel.contains("vorkath ranged") || panel.contains("tag tabs"));
+		sends.check(null);
+		assertEquals(Arrays.asList("s1", "b1"), asked.get(1));
 	}
 
 	@Test
@@ -398,7 +432,7 @@ public class SiteSendsTest
 		assertTrue(did.toString(), did.contains("say Nib Tracker: your bank is laid out in 2 tag tabs."));
 		assertTrue(panel, panel.contains("vorkath ranged") && panel.contains("2 tag tabs"));
 		answer = reply();
-		sends.check();
+		sends.check(null);
 		assertEquals(new ArrayList<>(Arrays.asList("s1", "b1")), asked.get(1));
 		on = false;
 		sends.settingsChanged();
@@ -502,7 +536,7 @@ public class SiteSendsTest
 		assertEquals("clear route", did.get(did.size() - 1));
 		assertFalse(panel, panel.contains("Vorkath"));
 		answer = reply();
-		sends.check();
+		sends.check(null);
 		assertEquals(Collections.singletonList("r1"), asked.get(1)); // and it doesn't come back
 	}
 
@@ -579,7 +613,7 @@ public class SiteSendsTest
 	{
 		SiteSends.Send s = SiteSends.parse(json(reply("{\"kind\":\"route\",\"id\":\"x\",\"data\":{\"name\":\"<html><img=1>Vor<kath\",\"x\":1,\"y\":1,\"p\":0}}"))).get(0);
 		assertEquals("Vorkath", s.name);
-		assertNull(s.cells);
+		assertTrue(s.cells.isEmpty());
 	}
 
 	@Test
@@ -617,5 +651,64 @@ public class SiteSendsTest
 		assertEquals(new WorldPoint(2643, 3675, 0), s.ways.get(0).land);
 		assertEquals(Arrays.asList("Run", "Board"), s.ways.get(0).steps);
 		assertEquals(0, SiteSends.parse(json(reply(ROUTE.replace("\"p\":0}", "\"p\":0,\"ways\":\"boots\"}")))).size());
+	}
+
+	@Test
+	public void startsASavedRunPressedDuringAnotherCheck()
+	{
+		slow = true;
+		sends.check(null);
+		sends.check("Iron Nib/r1");
+		assertNull(started);
+		slow = false;
+		late.run();
+		assertEquals("Iron Nib/r1", started);
+		assertEquals(2, asked.size());
+	}
+
+	private void startOwn(boolean saved)
+	{
+		PatchGroups.Group g = new PatchGroups.Group(saved ? "Iron Nib/r1" : "mine:1", "Trees");
+		g.saved = saved;
+		sends.startRun(g, of -> new SentRun("", of.name, Collections.singletonList(new SentRun.Stop("Lumbridge", new WorldPoint(3193, 3231, 0), null,
+			Collections.singletonList("Tree: plant"), Collections.singletonList(new String[]{"Lumbridge", "tree"}), null))));
+	}
+
+	@Test
+	public void startsAnOwnRunWithoutTheWebsite()
+	{
+		on = false;
+		sends.settingsChanged();
+		int before = asked.size();
+		startOwn(false);
+		assertTrue(did.toString(), did.contains("run Trees at Lumbridge"));
+		assertEquals(before, asked.size());
+		assertEquals("", keptRun);
+		assertFalse(panel, "off".equals(panel));
+	}
+
+	@Test
+	public void aRunSavedOnTheWebsiteStartsThereWhileItsSendsAreOn()
+	{
+		answer = reply(SETUP, RUN.replace("\"stops\"", "\"all\":true,\"stops\""));
+		startOwn(true);
+		assertEquals("Iron Nib/r1", started);
+		assertTrue(did.toString(), did.contains("run Herb run at Catherby"));
+		startOwn(false);
+		assertTrue(did.toString(), did.contains("run Trees at Lumbridge"));
+		// The website's is over, so it doesn't come back after a restart.
+		assertEquals("n1:11", keptRun);
+	}
+
+	@Test
+	public void startsASavedRun()
+	{
+		answer = reply(SETUP, RUN.replace("\"stops\"", "\"all\":true,\"stops\""));
+		sends.check("Iron Nib/r1");
+		assertEquals("Iron Nib/r1", started);
+		assertTrue(did.toString(), did.contains("run Herb run at Catherby"));
+		assertTrue(did.stream().anyMatch(d -> d.startsWith("setup ")));
+		sends.check(null);
+		assertNull(started);
 	}
 }

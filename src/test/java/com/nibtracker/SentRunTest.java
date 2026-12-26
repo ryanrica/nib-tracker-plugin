@@ -154,6 +154,24 @@ public class SentRunTest
 	}
 
 	@Test
+	public void aRunOfOnlySomeBirdHousesWaitsForThoseAlone()
+	{
+		SentRun r = new SentRun("", "Bird houses", Collections.singletonList(new SentRun.Stop("Mushroom Meadow", FALADOR, null, Collections.singletonList("2 bird houses"),
+			Collections.singletonList(new String[]{"Fossil Island", "birdhouse", "Meadow North", "Meadow South"}), null)));
+		farm.clear();
+		for (String name : Arrays.asList("Meadow North", "Valley North", "Meadow South"))
+		{
+			r.trim(farm, NOW);
+			assertFalse(name, r.over());
+			Routines.Patch p = new Routines.Patch("Fossil Island", name, "", "", 0, NOW + 1, false);
+			p.kind = "birdhouse";
+			farm.add(p);
+		}
+		r.trim(farm, NOW);
+		assertTrue(r.over());
+	}
+
+	@Test
 	public void coralIsTheSeaweedTimeTrackingListsItAs()
 	{
 		SentRun r = new SentRun("c", "Coral", Collections.singletonList(stop("Great Conch", FALADOR, null, "coral", "Coral: pick")));
@@ -281,12 +299,13 @@ public class SentRunTest
 			stop("Falador", FALADOR, null, "tree", "Tree: check", "Tree run")));
 	}
 
+	private static final List<RouteSteps.Line> PICK = Collections.singletonList(new RouteSteps.Line("Pick", false, true));
+
 	@Test
 	public void saysOnceWhenAPartIsDone()
 	{
 		SentRun r = herbsThenTrees();
-		assertEquals("Herb run", r.title());
-		assertEquals("0 of 2 done", r.partCount());
+		assertEquals("RouteProgress(run=Herb run, place=Catherby, step=Pick, done=0, total=2)", r.progress(PICK).toString());
 		assertEquals("0 of 3 done", r.count());
 		r.skip();
 		assertNull(r.partDone());
@@ -294,8 +313,7 @@ public class SentRunTest
 		r.skip();
 		assertEquals("Herb run done. Next: Tree run, Falador.", r.partDone());
 		assertNull(r.partDone());
-		assertEquals("Tree run", r.title());
-		assertEquals("0 of 1 done", r.partCount());
+		assertEquals("RouteProgress(run=Tree run, place=Falador, step=Pick, done=0, total=1)", r.progress(PICK).toString());
 		SentRun again = herbsThenTrees();
 		again.resume(r.saved());
 		assertNull(again.partDone());
@@ -318,5 +336,24 @@ public class SentRunTest
 		r.skip();
 		assertTrue(r.over());
 		assertNull(r.partDone());
+	}
+
+	@Test
+	public void aSavedRunLeavesOutWhatIsStillGrowing()
+	{
+		patch("Catherby", "herb", "growing");
+		patch("Ardougne", "herb", "dead");
+		run.trim(farm, NOW);
+		assertEquals("Ardougne", run.stop().name);
+		assertEquals("0 of 2 done", run.count());
+		run.skip();
+		assertEquals("Falador", run.stop().name);
+		SentRun again = new SentRun("a1", "Herb run", run.stops);
+		assertTrue(again.resume(run.saved()));
+		assertEquals("Falador", again.stop().name);
+		patch("Ardougne", "herb", "growing");
+		patch("Falador", "tree", "growing");
+		again.trim(farm, NOW);
+		assertTrue(again.over());
 	}
 }

@@ -6,6 +6,8 @@ import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 
 /**
  * Daily tasks and farm timers from the server's settings (dailies, farm), and the time maths for showing them. The
@@ -112,6 +114,15 @@ final class Routines
 		}
 	}
 
+	/** A farm run saved on the website: its patches as {region, kind}. The website hands over its stops when it's started. */
+	@RequiredArgsConstructor
+	static final class Run
+	{
+		final String id;
+		final String name;
+		final List<String[]> patches;
+	}
+
 	/**
 	 * A stop in the one farm run over every kind of patch, as Nib Tracker's planner works it out with your bank: the
 	 * place (the Farming Guild's herb and trees are one stop) and the teleports you can use to get there, best first.
@@ -161,6 +172,16 @@ final class Routines
 			this.name = name;
 			this.size = size;
 			this.tiles = new Tile[size * size];
+		}
+
+		long total()
+		{
+			return Arrays.stream(tiles).filter(Objects::nonNull).count();
+		}
+
+		long done()
+		{
+			return Arrays.stream(tiles).filter(t -> t != null && t.done).count();
 		}
 	}
 
@@ -230,6 +251,24 @@ final class Routines
 					}
 				}
 				out.add(s);
+			}
+		}
+		return out;
+	}
+
+	static List<Run> runs(JsonElement e)
+	{
+		List<Run> out = new ArrayList<>();
+		for (JsonObject o : objects(e, 20))
+		{
+			List<String[]> patches = new ArrayList<>();
+			for (JsonObject p : objects(o.get("at"), 200))
+			{
+				patches.add(new String[]{str(p, "r"), str(p, "k")});
+			}
+			if (!str(o, "id").isEmpty() && !str(o, "name").isEmpty() && !patches.isEmpty())
+			{
+				out.add(new Run(str(o, "id"), str(o, "name"), patches));
 			}
 		}
 		return out;

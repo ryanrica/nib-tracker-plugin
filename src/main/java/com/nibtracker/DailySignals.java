@@ -46,6 +46,7 @@ final class DailySignals
 	private static final int SLIME_PER_DIARY = 13;
 	private static final int HERB_BOXES = 15;
 	private static final int FREE_ALCHS = 30;
+	private static final int BUCKETS_OF_SAND = 84;
 	/* Miscellania approval runs 0 to 127; under 90% it needs a top-up. */
 	static final int MAX_APPROVAL = 127;
 	static final int APPROVAL_THRESHOLD = 90;
@@ -135,6 +136,67 @@ final class DailySignals
 		m.put("rantz_arrows", VarbitID.WESTERN_RANTZ_ARROWS);
 		m.put("thirus_dynamite", VarbitID.KOUREND_FREE_DYNAMITE);
 		FLAGS = Collections.unmodifiableMap(m);
+	}
+
+	/* What a task gives, by diary tier done (easy, medium, hard, elite); 0 where a tier gives nothing. OSRS Wiki, Daily activities. */
+	private static final class Tiers
+	{
+		final int[] varbits;
+		final int[] amounts;
+
+		Tiers(int easy, int medium, int hard, int elite, int... amounts)
+		{
+			varbits = new int[]{easy, medium, hard, elite};
+			this.amounts = amounts;
+		}
+	}
+
+	private static final Map<String, Tiers> TIERS;
+
+	static
+	{
+		Map<String, Tiers> m = new HashMap<>();
+		m.put("zaff_staves", new Tiers(VarbitID.VARROCK_DIARY_EASY_COMPLETE, VarbitID.VARROCK_DIARY_MEDIUM_COMPLETE,
+			VarbitID.VARROCK_DIARY_HARD_COMPLETE, VarbitID.VARROCK_DIARY_ELITE_COMPLETE, 15, 30, 60, 120));
+		m.put("cromperty_essence", new Tiers(VarbitID.ARDOUGNE_DIARY_EASY_COMPLETE, VarbitID.ARDOUGNE_DIARY_MEDIUM_COMPLETE,
+			VarbitID.ARDOUGNE_DIARY_HARD_COMPLETE, VarbitID.ARDOUGNE_DIARY_ELITE_COMPLETE, 0, 100, 150, 250));
+		m.put("seers_flax", new Tiers(VarbitID.KANDARIN_DIARY_EASY_COMPLETE, VarbitID.KANDARIN_DIARY_MEDIUM_COMPLETE,
+			VarbitID.KANDARIN_DIARY_HARD_COMPLETE, VarbitID.KANDARIN_DIARY_ELITE_COMPLETE, 30, 60, 120, 250));
+		m.put("lundail_runes", new Tiers(VarbitID.WILDERNESS_DIARY_EASY_COMPLETE, VarbitID.WILDERNESS_DIARY_MEDIUM_COMPLETE,
+			VarbitID.WILDERNESS_DIARY_HARD_COMPLETE, VarbitID.WILDERNESS_DIARY_ELITE_COMPLETE, 40, 80, 120, 200));
+		m.put("rantz_arrows", new Tiers(VarbitID.WESTERN_DIARY_EASY_COMPLETE, VarbitID.WESTERN_DIARY_MEDIUM_COMPLETE,
+			VarbitID.WESTERN_DIARY_HARD_COMPLETE, VarbitID.WESTERN_DIARY_ELITE_COMPLETE, 25, 50, 100, 150));
+		m.put("thirus_dynamite", new Tiers(VarbitID.KOUREND_DIARY_EASY_COMPLETE, VarbitID.KOUREND_DIARY_MEDIUM_COMPLETE,
+			VarbitID.KOUREND_DIARY_HARD_COMPLETE, VarbitID.KOUREND_DIARY_ELITE_COMPLETE, 0, 20, 40, 80));
+		m.put("robin_slime", new Tiers(VarbitID.MORYTANIA_DIARY_EASY_COMPLETE, VarbitID.MORYTANIA_DIARY_MEDIUM_COMPLETE,
+			VarbitID.MORYTANIA_DIARY_HARD_COMPLETE, VarbitID.MORYTANIA_DIARY_ELITE_COMPLETE, 0, SLIME_PER_DIARY, 2 * SLIME_PER_DIARY, 3 * SLIME_PER_DIARY));
+		TIERS = Collections.unmodifiableMap(m);
+	}
+
+	/** How many a task gives today, with the diaries this player has done; 0 for one that isn't counted, or none yet. */
+	static int amount(Routines.Daily d, IntUnaryOperator varbit)
+	{
+		String key = keyFor(d);
+		switch (key)
+		{
+			case "bert_sand":
+				return BUCKETS_OF_SAND;
+			case "nmz_herb_boxes":
+				return HERB_BOXES;
+			case "explorers_ring":
+				return FREE_ALCHS;
+			default:
+		}
+		Tiers t = TIERS.get(key);
+		int amount = 0;
+		for (int i = 0; t != null && i < t.varbits.length; i++)
+		{
+			if (varbit.applyAsInt(t.varbits[i]) != 0)
+			{
+				amount = t.amounts[i];
+			}
+		}
+		return amount;
 	}
 
 	/* Every varbit and varp that can change a task, so VarbitChanged can skip the rest. */

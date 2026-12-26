@@ -177,7 +177,7 @@ public class FarmGroupsTest
 
 	private static GoalsPanel.PatchView view(String kind, String kindLabel)
 	{
-		GoalsPanel.PatchView v = new GoalsPanel.PatchView("Catherby", "Crop", "", "", "", "", false, 0);
+		GoalsPanel.PatchView v = new GoalsPanel.PatchView("Catherby", "Crop", "", "", "", false, 0);
 		v.kind = kind;
 		v.kindLabel = kindLabel;
 		return v;

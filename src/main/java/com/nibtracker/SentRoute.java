@@ -13,6 +13,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.inject.Inject;
 import javax.inject.Singleton;
+import lombok.RequiredArgsConstructor;
 import net.runelite.api.Client;
 import net.runelite.api.Player;
 import net.runelite.api.coords.WorldPoint;
@@ -36,6 +37,7 @@ import net.runelite.client.util.ImageUtil;
  * stop the marks come down and the box stays with what to do there. Client thread only.
  */
 @Singleton
+@RequiredArgsConstructor(onConstructor_ = @Inject)
 class SentRoute
 {
 	/* https://github.com/Skretzo/shortest-path/blob/master/docs/Cross-plugin-communication.md */
@@ -48,8 +50,8 @@ class SentRoute
 		"showBankPickupInfo", "highlightBankPickupItems", "highlightInventoryItems", "highlightSpellbookSpells");
 	/* Close enough to have arrived, in tiles. */
 	private static final int ARRIVED = 5;
-	/* Further in a tick than anyone runs, so a door, a boat or a cave took them; and how close to the way in that must start. */
-	private static final int STEP = 4, BY = 12;
+	/* How close to the way in a door, a boat or a cave that takes them in must be. */
+	private static final int BY = 12;
 	/* A boss in view this far from the way in was reached another way, such as a teleport that lands inside. */
 	private static final int ELSEWHERE = 40;
 	/* How many ticks the box says the player is there: about ten seconds. */
@@ -83,21 +85,6 @@ class SentRoute
 	/* Whether Shortest Path was asked not to draw. */
 	private boolean quiet;
 
-	@Inject
-	SentRoute(Client client, EventBus eventBus, WorldMapPointManager mapPoints, PluginManager pluginManager, ConfigManager configManager,
-		ItemManager itemManager, RouteOverlay overlay, RouteClickOverlay clicks, NibTrackerConfig config)
-	{
-		this.client = client;
-		this.eventBus = eventBus;
-		this.mapPoints = mapPoints;
-		this.pluginManager = pluginManager;
-		this.configManager = configManager;
-		this.itemManager = itemManager;
-		this.overlay = overlay;
-		this.clicks = clicks;
-		this.config = config;
-	}
-
 	/** Where a run looks up the patches: as RuneLite's Time Tracking last saved them. */
 	void patches(Supplier<List<Routines.Patch>> farm)
 	{
@@ -116,6 +103,12 @@ class SentRoute
 	{
 		this.run = run;
 		return goStop();
+	}
+
+	/** Leaves out the run's stops with nothing to do now. */
+	void trim(SentRun run)
+	{
+		run.trim(farm.get(), now());
 	}
 
 	private boolean goStop()
@@ -145,10 +138,7 @@ class SentRoute
 		boolean shortest = on(SHORTEST_PATH), reimagined = on(REIMAGINED);
 		arrow = !shortest && !reimagined;
 		point();
-		if (quiet)
-		{
-			eventBus.post(new PluginMessage(PLANNER, "clear"));
-		}
+		hush();
 		quiet = shortest && reimagined && reimaginedPlans();
 		Map<String, Object> ask = new HashMap<>();
 		ask.put("target", place);
@@ -170,7 +160,7 @@ class SentRoute
 		{
 			if (thereFor > 0 && --thereFor == 0)
 			{
-				box(null, null, null);
+				hide();
 			}
 			return false;
 		}
@@ -178,7 +168,9 @@ class SentRoute
 		last = me;
 		if (run != null)
 		{
-			return tickRun(me, was);
+			int at = run.at();
+			run.tick(me, was, farm.get(), now());
+			return afterRun(at);
 		}
 		boolean atWayIn = me != null && me.distanceTo(to) <= ARRIVED;
 		if (atWayIn)
@@ -186,7 +178,7 @@ class SentRoute
 			stage = RouteSteps.Stage.WAY_IN;
 			hush();
 		}
-		else if (me != null && stage == RouteSteps.Stage.WAY_IN && was != null && !end.clicks.isEmpty() && me.distanceTo(was) > STEP && was.distanceTo(to) <= BY)
+		else if (me != null && stage == RouteSteps.Stage.WAY_IN && !end.clicks.isEmpty() && RouteSteps.jumped(was, me) && was.distanceTo(to) <= BY)
 		{
 			stage = RouteSteps.Stage.INSIDE;
 			marksDown();
@@ -197,11 +189,7 @@ class SentRoute
 			String next = boss ? null : steps.last(), at = (boss ? "You're at " : "You're there: ") + steps.name;
 			arrived = at + "." + (next == null ? "" : " " + next);
 			unmark();
-			if (config.routeSteps())
-			{
-				there(at, next);
-				thereFor = THERE_FOR;
-			}
+			over(at, next);
 			return true;
 		}
 		if (stage != RouteSteps.Stage.INSIDE)
@@ -212,11 +200,14 @@ class SentRoute
 		return false;
 	}
 
-	private boolean tickRun(WorldPoint me, WorldPoint was)
+	/* Says so on the game screen for a while. */
+	private void over(String text, String next)
 	{
-		int at = run.at();
-		run.tick(me, was, farm.get(), now());
-		return afterRun(at);
+		if (config.routeSteps())
+		{
+			there(text, next);
+			thereFor = THERE_FOR;
+		}
 	}
 
 	/** Goes on to the run's next stop, whatever is left at this one. True when that was the last. */
@@ -239,11 +230,7 @@ class SentRoute
 			run = null;
 			clearPath(); // a run can end before the player gets to its last stop
 			unmark();
-			if (config.routeSteps())
-			{
-				there(arrived, null);
-				thereFor = THERE_FOR;
-			}
+			over(arrived, null);
 			return true;
 		}
 		if (run.at() != was)
@@ -290,6 +277,23 @@ class SentRoute
 		return boss != null && me.distanceTo2D(boss) < end.clicks.get(end.clicks.size() - 1).at.distanceTo2D(boss);
 	}
 
+	/** How far along the way or the run the player is, or null with neither. */
+	RouteProgress progress()
+	{
+		return to == null ? null : progress(lines());
+	}
+
+	private RouteProgress progress(List<RouteSteps.Line> lines)
+	{
+		return run == null ? RouteProgress.route(steps.name, lines) : run.progress(lines);
+	}
+
+	private List<RouteSteps.Line> lines()
+	{
+		List<RouteSteps.Line> way = steps.lines(here(), carried(), stage);
+		return run == null ? way : run.lines(way);
+	}
+
 	/** What to say in the chat, once tick() has said the player arrived. */
 	String arrived()
 	{
@@ -300,7 +304,7 @@ class SentRoute
 	{
 		run = null;
 		thereFor = 0;
-		box(null, null, null);
+		hide();
 		if (to != null)
 		{
 			unmark();
@@ -329,33 +333,21 @@ class SentRoute
 		outline(config.routeOutline() ? toClick : Collections.emptyList());
 		if (!config.routeSteps())
 		{
-			box(null, null, null);
+			hide();
 			return;
 		}
-		WorldPoint me = here();
-		if (run != null)
-		{
-			box(run.title(), steps.name, run.partCount(), run.lines(steps.lines(me, carried(), stage)), run.after());
-			return;
-		}
-		box(steps.name, stage == RouteSteps.Stage.WALK ? steps.left(me) : "Nearly there", steps.lines(me, carried(), stage));
+		List<RouteSteps.Line> lines = lines();
+		box(progress(lines), stage == RouteSteps.Stage.WALK ? steps.left(here()) : "Nearly there", lines, run == null ? "" : run.after());
 	}
 
-	void box(String name, String left, List<RouteSteps.Line> lines)
+	void box(RouteProgress at, String left, List<RouteSteps.Line> lines, String after)
 	{
-		if (name == null)
-		{
-			overlay.hide();
-		}
-		else
-		{
-			overlay.show(name, left, lines);
-		}
+		overlay.show(at, left, lines, after);
 	}
 
-	void box(String name, String stop, String count, List<RouteSteps.Line> lines, String after)
+	void hide()
 	{
-		overlay.run(name, stop, count, lines, after);
+		overlay.hide();
 	}
 
 	void there(String text, String next)
@@ -391,7 +383,7 @@ class SentRoute
 			return;
 		}
 		marksDown();
-		box(null, null, null);
+		hide();
 		outline(Collections.emptyList());
 		steps = null;
 		to = null;
@@ -448,7 +440,7 @@ class SentRoute
 			.filter(Objects::nonNull)
 			.flatMap(c -> Arrays.stream(c.getItems()))
 			.filter(i -> i.getId() > 0)
-			.map(i -> itemManager.getItemComposition(i.getId()).getName())
+			.map(i -> itemManager.getItemComposition(i.getId()).getMembersName())
 			.collect(Collectors.toSet());
 	}
 
