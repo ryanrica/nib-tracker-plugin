@@ -257,6 +257,10 @@ class GoalsPanel extends PluginPanel
 	private String lastMessage;
 	private List<Row> lastRows = new ArrayList<>();
 	private Extras lastExtras = new Extras();
+	/* Whether something changed while the panel was closed. */
+	private boolean stale;
+	/* The items looked up by name (itemNamed): each look goes through every price in the game. */
+	private final Map<String, Integer> named = new HashMap<>();
 
 	GoalsPanel(ItemManager itemManager, SkillIconManager skillIcons, GoalTracker goals)
 	{
@@ -275,6 +279,12 @@ class GoalsPanel extends PluginPanel
 
 		add(top, BorderLayout.NORTH);
 		add(list, BorderLayout.CENTER);
+		addHierarchyListener(e -> {
+			if (stale && isShowing())
+			{
+				redraw();
+			}
+		});
 		show(HOME, "Log in with Sync to Nib Tracker on to see your goals here.", new ArrayList<>(), new Extras());
 	}
 
@@ -284,6 +294,12 @@ class GoalsPanel extends PluginPanel
 		lastMessage = message;
 		lastRows = rows;
 		lastExtras = extras;
+		// Nobody sees a closed panel: it's stacked once, when it opens (see the listener).
+		stale = !isShowing();
+		if (stale)
+		{
+			return;
+		}
 		GoalLayout.Layout layout = GoalLayout.of(rows);
 		boolean typing = builder.typing();
 		top.removeAll();
@@ -1911,7 +1927,8 @@ class GoalsPanel extends PluginPanel
 	/** The tradeable item with exactly this name. */
 	private int itemNamed(String name, int otherwise)
 	{
-		return itemManager.search(name).stream().filter(i -> i.getName().equalsIgnoreCase(name)).map(ItemPrice::getId).findFirst().orElse(otherwise);
+		Integer id = named.computeIfAbsent(name, n -> itemManager.search(n).stream().filter(i -> i.getName().equalsIgnoreCase(n)).map(ItemPrice::getId).findFirst().orElse(null));
+		return id == null ? otherwise : id;
 	}
 
 	/** The icon for a teleport: its item (a cape, a tablet...), or one for its kind (fairy ring, spell, spirit tree, house). */

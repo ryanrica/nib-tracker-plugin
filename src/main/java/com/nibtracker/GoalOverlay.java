@@ -13,7 +13,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import lombok.RequiredArgsConstructor;
@@ -31,7 +31,7 @@ import net.runelite.client.util.ImageUtil;
  * groups of patches and favourites lists. Compact is a small square each, its icon and value; Detailed is a slim line each,
  * with its name and how far along it is; Classic is its icon with a word or two beside it. A favourites list has its title over it. Hover over an entry for everything (what's
  * left, the whole run, how to get there). Size from the plugin settings; Alt-drag to move. GoalTracker works the entries out
- * once per change and set() groups them; this only draws them.
+ * once per change and set() groups them; this draws them once per change, and shows that picture every frame.
  */
 @Singleton
 class GoalOverlay extends Overlay
@@ -106,9 +106,10 @@ class GoalOverlay extends Overlay
 	private final TooltipManager tooltips;
 	private final NibTrackerConfig config;
 	private volatile List<Box> boxes = Collections.emptyList();
-	/* Each icon resized once to the size it's drawn at, smoothly, rather than stretched as each frame is drawn (which
-	   blurred the pixel art). Emptied when the entries change, and again when an item's picture finishes loading. */
-	private final Map<String, BufferedImage> sized = new ConcurrentHashMap<>();
+	/* The boxes as last drawn, drawn again when they change or an item's picture finishes loading; and where each entry is on it. */
+	private final Drawn drawn = new Drawn();
+	private final AtomicInteger loaded = new AtomicInteger();
+	private final Map<Entry, Rectangle> places = new LinkedHashMap<>();
 
 	@Inject
 	GoalOverlay(NibTrackerPlugin plugin, Client client, TooltipManager tooltips, NibTrackerConfig config)
@@ -123,12 +124,11 @@ class GoalOverlay extends Overlay
 	/** Any thread. Groups the entries into boxes here, once per change, so render only draws. */
 	void set(List<Entry> entries)
 	{
-		sized.clear();
 		for (Entry e : entries)
 		{
 			if (e.icon instanceof AsyncBufferedImage)
 			{
-				((AsyncBufferedImage) e.icon).onLoaded(sized::clear);
+				((AsyncBufferedImage) e.icon).onLoaded(loaded::incrementAndGet);
 			}
 		}
 		List<Box> out = new ArrayList<>();
@@ -187,9 +187,20 @@ class GoalOverlay extends Overlay
 		}
 		int size = config.overlaySize().px;
 		NibTrackerConfig.OverlayStyle style = config.overlayStyle();
-		g.setFont(GameBox.font(size));
-		Point mouse = mousePoint();
+		Dimension all = drawn.show(g, on -> draw(on, list, size, style), list, size, style, loaded.get());
+		Point mouse = client == null ? null : client.getMouseCanvasPosition();
 		Rectangle at = getBounds();
+		if (mouse != null && at != null)
+		{
+			places.forEach((e, area) -> hover(e, area, mouse.getX() - at.x, mouse.getY() - at.y));
+		}
+		return all;
+	}
+
+	private Dimension draw(Graphics2D g, List<Box> list, int size, NibTrackerConfig.OverlayStyle style)
+	{
+		places.clear();
+		g.setFont(GameBox.font(size));
 		// All in one overlay, so Alt-drag moves them together.
 		int width = 0, y = 0;
 		for (Box b : list)
@@ -200,8 +211,8 @@ class GoalOverlay extends Overlay
 				width = Math.max(width, d.width);
 				y += d.height + ROW_GAP;
 			}
-			Dimension d = style == NibTrackerConfig.OverlayStyle.COMPACT ? squares(g, b.entries, size, y, mouse, at)
-				: style == NibTrackerConfig.OverlayStyle.CLASSIC ? words(g, b.entries, size, y, mouse, at) : rows(g, b.entries, size, y, mouse, at);
+			Dimension d = style == NibTrackerConfig.OverlayStyle.COMPACT ? squares(g, b.entries, size, y)
+				: style == NibTrackerConfig.OverlayStyle.CLASSIC ? words(g, b.entries, size, y) : rows(g, b.entries, size, y);
 			width = Math.max(width, d.width);
 			y += d.height + GAP;
 		}
@@ -209,7 +220,7 @@ class GoalOverlay extends Overlay
 	}
 
 	/** A slim line each: its icon, name and value, and how far along it is under them. */
-	private Dimension rows(Graphics2D g, List<Entry> entries, int size, int y0, Point mouse, Rectangle at)
+	private Dimension rows(Graphics2D g, List<Entry> entries, int size, int y0)
 	{
 		FontMetrics fm = g.getFontMetrics();
 		int width = GameBox.width(size), h = GameBox.row(size), icon = GameBox.rowIcon(size), x = GameBox.textX(size), y = y0;
@@ -229,14 +240,14 @@ class GoalOverlay extends Overlay
 			{
 				GameBox.bar(g, x, y + h - 9, room, e.progress);
 			}
-			hover(e, mouse, at, new Rectangle(0, y, width, h));
+			places.put(e, new Rectangle(0, y, width, h));
 			y += h + ROW_GAP;
 		}
 		return new Dimension(width, y - ROW_GAP - y0);
 	}
 
 	/** A small square each, a few to a row: its icon over its value. */
-	private Dimension squares(Graphics2D g, List<Entry> entries, int size, int y0, Point mouse, Rectangle at)
+	private Dimension squares(Graphics2D g, List<Entry> entries, int size, int y0)
 	{
 		FontMetrics fm = g.getFontMetrics();
 		int side = GameBox.square(size);
@@ -248,14 +259,14 @@ class GoalOverlay extends Overlay
 			drawIcon(g, e.icon, x + (side - size) / 2, y + 4, size);
 			String value = GameBox.fit(fm, e.shortValue, side - 2);
 			GameBox.text(g, value, x + (side - fm.stringWidth(value)) / 2 + 1, y + side - 4, valueColour(e));
-			hover(e, mouse, at, new Rectangle(x, y, side, side));
+			places.put(e, new Rectangle(x, y, side, side));
 		}
 		int across = Math.min(ACROSS, entries.size()), down = (entries.size() + ACROSS - 1) / ACROSS;
 		return new Dimension(across * (side + GAP) - GAP, down * (side + GAP) - GAP);
 	}
 
 	/** Its icon with a word or two beside it, one under the other and all as wide as the longest, with a line for how far along it is. */
-	private Dimension words(Graphics2D g, List<Entry> entries, int size, int y0, Point mouse, Rectangle at)
+	private Dimension words(Graphics2D g, List<Entry> entries, int size, int y0)
 	{
 		FontMetrics fm = g.getFontMetrics();
 		int h = GameBox.row(size), icon = GameBox.rowIcon(size), x = GameBox.textX(size), y = y0;
@@ -270,7 +281,7 @@ class GoalOverlay extends Overlay
 			{
 				GameBox.bar(g, x, y + h - 9, room, e.progress);
 			}
-			hover(e, mouse, at, new Rectangle(0, y, x + room + GameBox.PAD, h));
+			places.put(e, new Rectangle(0, y, x + room + GameBox.PAD, h));
 			y += h + ROW_GAP;
 		}
 		return new Dimension(x + room + GameBox.PAD, y - ROW_GAP - y0);
@@ -315,20 +326,14 @@ class GoalOverlay extends Overlay
 		}
 		double s = Math.min((double) box / img.getWidth(), (double) box / img.getHeight());
 		int w = Math.max(1, (int) Math.round(img.getWidth() * s)), h = Math.max(1, (int) Math.round(img.getHeight() * s));
-		BufferedImage fit = w == img.getWidth() && h == img.getHeight() ? img
-			: sized.computeIfAbsent(System.identityHashCode(img) + ":" + w + "x" + h, k -> ImageUtil.resizeImage(img, w, h));
+		// Resized smoothly: stretching it as it's drawn blurs the pixel art.
+		BufferedImage fit = w == img.getWidth() && h == img.getHeight() ? img : ImageUtil.resizeImage(img, w, h);
 		g.drawImage(fit, x + (box - w) / 2, y + (box - h) / 2, null);
 	}
 
-	private Point mousePoint()
+	private void hover(Entry e, Rectangle area, int x, int y)
 	{
-		return client == null ? null : client.getMouseCanvasPosition();
-	}
-
-	private void hover(Entry e, Point mouse, Rectangle at, Rectangle area)
-	{
-		if (mouse != null && at != null && e.tooltip != null && !e.tooltip.isEmpty()
-			&& new Rectangle(at.x + area.x, at.y + area.y, area.width, area.height).contains(mouse.getX(), mouse.getY()))
+		if (e.tooltip != null && !e.tooltip.isEmpty() && area.contains(x, y))
 		{
 			tooltips.add(new Tooltip(e.tooltip));
 		}

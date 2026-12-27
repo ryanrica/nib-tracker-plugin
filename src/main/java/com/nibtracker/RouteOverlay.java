@@ -46,6 +46,7 @@ class RouteOverlay extends Overlay
 	private final NibTrackerConfig config;
 	private final ItemManager items;
 	private volatile Shown shown;
+	private final Drawn drawn = new Drawn();
 	private Runnable next = () -> { };
 	/* Whether the menu offers the next stop. */
 	private boolean stops;
@@ -131,12 +132,18 @@ class RouteOverlay extends Overlay
 			return null;
 		}
 		int size = config.overlaySize().px;
+		NibTrackerConfig.OverlayStyle style = config.overlayStyle();
+		return drawn.show(g, on -> draw(on, s, size, style), s, size, style);
+	}
+
+	private static Dimension draw(Graphics2D g, Shown s, int size, NibTrackerConfig.OverlayStyle style)
+	{
 		g.setFont(GameBox.font(size));
 		if (s.progress == null)
 		{
 			return small(g, s, size, s.after.isEmpty() ? Collections.singletonList(s.heading) : Arrays.asList(s.heading, s.after), Look.GOOD, GameBox.MUTED);
 		}
-		if (config.overlayStyle() == NibTrackerConfig.OverlayStyle.DETAILED)
+		if (style == NibTrackerConfig.OverlayStyle.DETAILED)
 		{
 			return detailed(g, s, size);
 		}
