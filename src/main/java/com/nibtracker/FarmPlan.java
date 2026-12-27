@@ -18,13 +18,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.TreeMap;
 import java.util.stream.Collectors;
 import net.runelite.api.coords.WorldPoint;
 
 /**
- * The way round any set of patches as one farm run: patches beside one another are one stop, the stops go in the order Nib
- * Tracker plans one run over every kind of patch, and a stop a short walk from another comes right after it. Pure, so it can
- * be tested.
+ * The way round any set of patches as one farm run: patches beside one another are one stop, the stops that use up the most
+ * saplings and bird houses go first, as those don't stack, then in the order Nib Tracker plans one run over every kind of patch.
+ * A stop a short walk from another comes right after it. Pure, so it can be tested.
  */
 final class FarmPlan
 {
@@ -36,10 +38,10 @@ final class FarmPlan
 		String name;
 		final WorldPoint place;
 		final List<String> ids = new ArrayList<>();
-		/* Its place in the one run over every kind of patch, or LAST. */
-		private final int order;
+		/* Its place in the one run over every kind of patch. */
+		private final double order;
 
-		private Stop(String name, WorldPoint place, int order)
+		private Stop(String name, WorldPoint place, double order)
 		{
 			this.name = name;
 			this.place = place;
@@ -47,14 +49,14 @@ final class FarmPlan
 		}
 	}
 
-	private static final int LAST = Integer.MAX_VALUE;
 	/* Tiles: between patches of one stop, between stops done one after the other, and what's walked rather than teleported. */
 	private static final int BESIDE = 40, NEAR = 110, WALK = 75;
 
+	/* The kinds planted from something that doesn't stack, a square of the bag each. */
+	private static final Set<String> ONE_EACH = Set.of("tree", "fruit_tree", "hardwood", "calquat", "celastrus", "redwood", "crystal_tree", BIRD_HOUSE);
+
 	/* Each patch's stop, by "region|kind", or by its whole id where one kind is in two places. */
 	private final Map<String, Stop> places = new HashMap<>();
-	/* The bird houses' ids: a player's empty ones aren't among their patches. */
-	private final List<String> birdHouses = new ArrayList<>();
 
 	private FarmPlan()
 	{
@@ -67,18 +69,14 @@ final class FarmPlan
 			Reader r = new InputStreamReader(in, StandardCharsets.UTF_8))
 		{
 			FarmPlan plan = new FarmPlan();
+			int n = 0;
 			for (JsonElement e : gson.fromJson(r, JsonArray.class))
 			{
 				JsonArray a = e.getAsJsonArray();
-				Stop at = new Stop(a.get(0).getAsString(), new WorldPoint(a.get(1).getAsInt(), a.get(2).getAsInt(), a.get(3).getAsInt()), LAST);
+				Stop at = new Stop(a.get(0).getAsString(), new WorldPoint(a.get(1).getAsInt(), a.get(2).getAsInt(), a.get(3).getAsInt()), ++n);
 				for (int i = 4; i < a.size(); i++)
 				{
-					String key = a.get(i).getAsString();
-					plan.places.put(key, at);
-					if (key.endsWith("|" + BIRD_HOUSE))
-					{
-						plan.birdHouses.add(key);
-					}
+					plan.places.put(a.get(i).getAsString(), at);
 				}
 			}
 			return plan;
@@ -89,9 +87,11 @@ final class FarmPlan
 		}
 	}
 
-	List<String> birdHouses()
+	/** What a patch's place is called, which players know better than its region: Hosidius rather than Kourend. */
+	String called(String id)
 	{
-		return Collections.unmodifiableList(birdHouses);
+		Stop at = place(id);
+		return BIRD_HOUSE.equals(kind(id)) ? name(id) : at == null ? region(id) : at.name;
 	}
 
 	/** Where a patch is, or null for one that's in no run, such as a compost bin. */
@@ -104,20 +104,21 @@ final class FarmPlan
 	List<Stop> stops(Collection<String> ids, List<Routines.Patch> farm)
 	{
 		List<Stop> left = new ArrayList<>();
-		List<String> sorted = ids.stream().filter(id -> place(id) != null)
-			.sorted(Comparator.comparingInt((String id) -> order(id, farm)).thenComparing(id -> id)).collect(Collectors.toList());
+		Map<String, Double> order = order(ids, farm);
+		List<String> sorted = order.keySet().stream().sorted(Comparator.comparing((String id) -> order.get(id)).thenComparing(id -> id)).collect(Collectors.toList());
 		for (String id : sorted)
 		{
 			Stop at = place(id);
 			Stop stop = left.stream().filter(s -> region(s.ids.get(0)).equals(region(id)) && s.place.distanceTo(at.place) <= BESIDE).findFirst().orElse(null);
 			if (stop == null)
 			{
-				stop = new Stop(at.name, at.place, order(id, farm));
+				stop = new Stop(at.name, at.place, order.get(id));
 				left.add(stop);
 			}
 			stop.name = stop.name.equals(at.name) ? stop.name : region(id);
 			stop.ids.add(id);
 		}
+		left.sort(Comparator.comparingLong(s -> -s.ids.stream().filter(p -> ONE_EACH.contains(kind(p))).count()));
 		List<Stop> out = new ArrayList<>();
 		while (!left.isEmpty())
 		{
@@ -133,6 +134,12 @@ final class FarmPlan
 	/** Those stops as a run to follow. With no id, as the website doesn't know it. */
 	SentRun run(String name, Collection<String> ids, List<Routines.Patch> farm, long now)
 	{
+		return new SentRun("", name, route(ids, farm, now));
+	}
+
+	/** Those stops with the way to each and what to do there: none for no patches, which is no run. */
+	List<SentRun.Stop> route(Collection<String> ids, List<Routines.Patch> farm, long now)
+	{
 		List<SentRun.Stop> out = new ArrayList<>();
 		Stop last = null;
 		for (Stop s : stops(ids, farm))
@@ -147,11 +154,11 @@ final class FarmPlan
 				of.forEach(p -> patch.add(name(p)));
 				patches.add(patch.toArray(new String[0]));
 			});
-			boolean walk = last != null && (last.place.distanceTo(s.place) <= WALK || last.order == s.order && s.order != LAST);
+			boolean walk = last != null && (last.place.distanceTo(s.place) <= WALK || last.order == s.order);
 			out.add(new SentRun.Stop(s.name, s.place, walk ? null : way(s, farm), jobs, patches, null));
 			last = s;
 		}
-		return new SentRun("", name, out);
+		return out;
 	}
 
 	/* The teleport the website picked for one of the stop's patches, or null for none known. */
@@ -162,10 +169,37 @@ final class FarmPlan
 			.orElse(null);
 	}
 
-	/* A patch RuneLite has nothing on goes where the others of its kind there do. */
-	private static int order(String id, List<Routines.Patch> farm)
+	/**
+	 * Where each patch goes in the run, for those with a place. The website numbers the stops RuneLite has patches at; any
+	 * other goes after the one before it in farm_places.json, which has every place in that order.
+	 */
+	private Map<String, Double> order(Collection<String> ids, List<Routines.Patch> farm)
 	{
-		return farm.stream().filter(p -> p.stop > 0 && beside(id, p)).mapToInt(p -> p.stop).min().orElse(LAST);
+		Map<String, Double> stops = new HashMap<>();
+		TreeMap<Double, Double> numbered = new TreeMap<>();
+		for (Routines.Patch p : farm)
+		{
+			if (p.stop > 0)
+			{
+				stops.merge(p.region + "|" + p.kind, (double) p.stop, Math::min);
+				Stop at = place(p.id());
+				if (at != null)
+				{
+					numbered.merge(at.order, (double) p.stop, Math::min);
+				}
+			}
+		}
+		Map<String, Double> out = new HashMap<>();
+		for (String id : ids)
+		{
+			Stop at = place(id);
+			if (at != null)
+			{
+				Map.Entry<Double, Double> before = numbered.floorEntry(at.order);
+				out.put(id, stops.getOrDefault(region(id) + "|" + kind(id), (before == null ? 0 : before.getValue()) + at.order / 1000));
+			}
+		}
+		return out;
 	}
 
 	private static boolean beside(String id, Routines.Patch p)
@@ -181,6 +215,7 @@ final class FarmPlan
 		{
 			return (ids.size() == 1 ? "Bird house" : ids.size() + " bird houses") + ": empty, rebuild and add seeds";
 		}
+		boolean unseen = ps.stream().anyMatch(p -> "unknown".equals(p.state));
 		List<String> crops = ps.stream().map(FarmRows::title).distinct().collect(Collectors.toList());
 		String label = ps.isEmpty() ? "Patch" : ps.get(0).kindLabel, what = crops.size() == 1 ? crops.get(0) : label;
 		if (ps.stream().anyMatch(p -> FarmRows.ready(p, now)))
@@ -188,6 +223,7 @@ final class FarmPlan
 			return what + (PICKED.contains(kind) ? ": pick" : CHECKED.contains(kind) ? ": check, clear and replant" : ": harvest and replant");
 		}
 		return ps.stream().anyMatch(Routines.Patch::needsAttention) ? what + ": cure, or clear and replant"
+			: unseen ? what + ": harvest if ready, then plant"
 			: ps.stream().anyMatch(p -> "growing".equals(p.state)) ? what + ": leave it growing" : label + ": plant";
 	}
 

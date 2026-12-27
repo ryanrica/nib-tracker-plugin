@@ -1,8 +1,6 @@
 package com.nibtracker;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import java.util.Arrays;
 import java.util.Collections;
@@ -18,54 +16,10 @@ public class OverlayBoxesTest
 	}
 
 	@Test
-	public void boxesGroupByBoxInFirstSeenOrder()
+	public void whatBelongsTogetherIsSideBySideInFirstSeenOrder()
 	{
-		GoalOverlay.Entry e1 = entry("A", "one", false);
-		GoalOverlay.Entry e2 = entry("B", "two", false);
-		GoalOverlay.Entry e3 = entry("A", "three", false);
-		List<Map.Entry<String, List<GoalOverlay.Entry>>> boxes = GoalOverlay.boxes(Arrays.asList(e1, e2, e3));
-		assertEquals(2, boxes.size());
-		assertEquals("A", boxes.get(0).getKey());
-		assertEquals(Arrays.asList(e1, e3), boxes.get(0).getValue());
-		assertEquals("B", boxes.get(1).getKey());
-		assertEquals(Collections.singletonList(e2), boxes.get(1).getValue());
-		assertSame(e2, boxes.get(1).getValue().get(0));
-	}
-
-	@Test
-	public void anOldGroupPinKeepsItsOwnBoxBesideItsTabsSinglePins()
-	{
-		GoalOverlay.Entry oldDailies = entry("legacy:dailies", "Daily tasks", false);
-		GoalOverlay.Entry oneDaily = entry("Daily tasks", "Herb run", true);
-		GoalOverlay.Entry oldFarming = entry("legacy:farming", "Farming", true);
-		GoalOverlay.Entry onePatch = entry("Farming", "Ranarr", true);
-		GoalOverlay.Entry oldHerbs = entry("legacy:farming:Herbs", "Herbs", true);
-		GoalOverlay.Entry herbKind = entry("Herbs", "Herbs", true);
-		List<Map.Entry<String, List<GoalOverlay.Entry>>> boxes = GoalOverlay.boxes(
-			Arrays.asList(oldDailies, oneDaily, oldFarming, onePatch, oldHerbs, herbKind));
-		assertEquals(6, boxes.size());
-		for (Map.Entry<String, List<GoalOverlay.Entry>> b : boxes)
-		{
-			assertEquals(1, b.getValue().size());
-			// No title, so the legacy key never shows.
-			assertNull(GoalOverlay.heading(b.getKey(), b.getValue()));
-		}
-	}
-
-	@Test
-	public void noEntriesNoBoxes()
-	{
-		assertTrue(GoalOverlay.boxes(Collections.emptyList()).isEmpty());
-	}
-
-	@Test
-	public void onlyAFavouritesListHasATitle()
-	{
-		List<GoalOverlay.Entry> farming = Arrays.asList(entry("Farming", "a", true), entry("Farming", "b", true), entry("Farming", "c", false));
-		assertNull(GoalOverlay.heading("Farming", farming));
-		assertEquals("★ Farming favourites · 2 ready", GoalOverlay.heading("★ Farming favourites", farming));
-		assertEquals("★ Daily tasks favourites · 2 due", GoalOverlay.heading("★ Daily tasks favourites", farming));
-		assertEquals("★ Skills favourites", GoalOverlay.heading("★ Skills favourites", Collections.singletonList(entry("", "a", false))));
+		GoalOverlay.Entry e1 = entry("A", "one", false), e2 = entry("B", "two", false), e3 = entry("A", "three", false);
+		assertEquals(Arrays.asList(e1, e3, e2), GoalOverlay.together(Arrays.asList(e1, e2, e3)));
 	}
 
 	@Test

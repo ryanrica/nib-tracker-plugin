@@ -50,7 +50,7 @@ public class FarmRowsTest
 	public void titles()
 	{
 		assertEquals("Ranarr", FarmRows.title(patch("Ranarr", "growing", 0)));
-		assertEquals("Unknown", FarmRows.title(patch("Ranarr", "unknown", 0)));
+		assertEquals("Herbs", FarmRows.title(patch("Ranarr", "unknown", 0)));
 		assertEquals("Herbs", FarmRows.title(patch("", "empty", 0)));
 	}
 

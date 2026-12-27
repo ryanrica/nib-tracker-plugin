@@ -10,6 +10,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** What a farm patch row says, and the Farming tab picker's ticking and saving. Pure, so it can be tested. */
 final class FarmRows
@@ -130,14 +132,10 @@ final class FarmRows
 		return p.readyAt > now ? Routines.left(p.readyAt - now) : "Growing";
 	}
 
-	/** The row's title: the crop, "Unknown" for an unknown patch, or the kind (Herbs) when nothing is planted. */
+	/** The row's title: the crop, or the kind (Herbs) when nothing is planted or RuneLite hasn't seen it. */
 	static String title(Routines.Patch p)
 	{
-		if ("unknown".equals(p.state))
-		{
-			return "Unknown";
-		}
-		if (p.crop != null && !p.crop.trim().isEmpty())
+		if (!"unknown".equals(p.state) && p.crop != null && !p.crop.trim().isEmpty())
 		{
 			return p.crop;
 		}
@@ -202,7 +200,7 @@ final class FarmRows
 	}
 
 	/**
-	 * The hidden regions after the All patches picker: the offered regions left unticked, plus regions hidden before that
+	 * The hidden regions after the place picker: the offered regions left unticked, plus regions hidden before that
 	 * have no timers now (they weren't offered, so they stay as they were).
 	 */
 	static Set<String> hiddenAfter(Collection<String> offered, Collection<String> hiddenBefore, Set<String> shown)
@@ -289,6 +287,13 @@ final class FarmRows
 			}
 		}
 		return out;
+	}
+
+	/** The player's patches, then every other one there is. */
+	static List<Routines.Patch> every(List<Routines.Patch> farm, List<Routines.Patch> all)
+	{
+		Set<String> mine = farm.stream().map(Routines.Patch::id).collect(Collectors.toSet());
+		return Stream.concat(farm.stream(), all.stream().filter(p -> !mine.contains(p.id()))).collect(Collectors.toList());
 	}
 
 	/** The teleports the player won't use (Book of the dead when it's out of charges), from the setting: one per line or comma. */

@@ -23,11 +23,12 @@ Click the Nib Tracker logo on RuneLite's sidebar. The first page says what to do
 - **One bright card**: the route or farm run you're on, with the step to do now. With neither, it's the farm run that's ready,
   or your daily tasks.
 - **Farm runs**: your patches as the runs they're done in (herbs with the allotments and flowers beside them, trees, bird
-  houses...), ready ones first and then the soonest. Click one to see its places under it, in the order to do them. **Edit**
+  houses...), ready ones first and then the soonest. Click one to see its places under it, in the order to do them. **Choose**
   picks which runs show here (or open one and press **Hide run**), and the number at the top counts only those.
-- **Start run** shows the way, stop by stop, leaving out what's still growing. **New run** puts any patches together as one run,
-  by kind or one at a time: only three herbs, or trees and bird houses. It gets one route, with places close together done one
-  after the other. The runs you save on the website are listed too, and starting one also makes its gear a bank tab.
+- **Start run** shows the way, stop by stop, leaving out what's still growing. **Set up a run** puts any patches together as one
+  run: only three herbs, or trees and bird houses. It gets one route: saplings and bird houses go first, as they take the most
+  room in your bag, and places close together are done one after the other. The runs you save on the website are listed too, and
+  starting one also makes its gear a bank tab.
 - **Working on**: the goals you last got further with, latest first. Your current Slayer task is one of them.
 
 While the mouse is over the panel nothing changes places, so a click never lands on something that just moved in.
@@ -40,11 +41,12 @@ skill" shows your overall progress, and "Show parts" opens each skill under it. 
 its ★ (favourite) and ▣ (show on the game screen); Enter opens it and Shift+F10 opens its menu.
 
 **Daily tasks** lists the ones you've switched on in Nib Tracker, due ones first, then how long until each resets. Right-click
-one to mark it done. **Farming** lists your patches and bird houses by region, soonest first; click a region to open it, and
-right-click to choose which regions to show. Its buttons show one kind of patch at a time, each saying where it is and the
-teleport to use. **My runs** lists the runs you made, here or on the website: each opens to a card per place, in order, with the
-teleport to use there and what's ready, and **Edit** changes or deletes one made here. A patch's ★ opens everything it can be
-added to: your favourites, the game screen and each of your runs. Farm timers come from RuneLite's Time Tracking plugin.
+one to mark it done. **Farming** opens on your farm runs, made here or on the website: each opens to a card per place, in
+order, with the teleport to use there and what's ready. **Set up a run** makes a new one: press the kinds of patch you want,
+take out any places, and save. Set a run up on the website to bring your gear with it. **Patches** lists your patches and bird
+houses by region, soonest first, with a picture for each kind to see only those, where they are and the teleport to use. A
+patch's ★ opens everything it can be added to: your favourites, the game screen and each of your runs. Farm timers come from
+RuneLite's Time Tracking plugin, which knows a patch once you've been near it; a run can have the others in it too.
 Both can be turned off under **Goals** in the plugin settings, where **Teleports to skip** (Book of the dead, say, when it's out
 of charges) makes each stop use its next best teleport instead.
 
@@ -67,8 +69,8 @@ task, a patch or a whole kind of patch. **On-screen style** in the settings pick
 
 A route or a farm run follows the same setting: the step to do now on one line, or (Detailed) that with the place, what comes after and how
 far along you are. Hover over anything for the rest. Finished goals, and daily tasks once they're done, leave the screen by
-themselves. Hold Alt to move it, and pick the size in the settings. **Favourites titles on screen** can be turned off to drop
-the line above favourites. Right-click something in the panel again to take it off.
+themselves. Hold Alt to move it, and pick the size in the settings. Favourite patches show as one for each
+kind, such as herbs. Right-click something in the panel again to take it off.
 
 Finished daily tasks get the same pop-up and chat message as goals.
 

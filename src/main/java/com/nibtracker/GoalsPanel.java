@@ -43,6 +43,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -174,21 +175,22 @@ class GoalsPanel extends PluginPanel
 	private static final String QUESTS_DIARIES = "Quests & diaries";
 	private static final List<String> QUESTS_DIARIES_PARTS = Arrays.asList("Quests", "Achievement diaries");
 	private static final List<String> KINDS = Arrays.asList(ALL, STARRED, "Skills", QUESTS_DIARIES, "Bosses", "Collection log", "Combat achievements");
-	/* The Farming page's group chips, in order, before its kind chips (Favourites is drawn with a ★ in front). */
-	private static final String ALL_PATCHES = "All patches";
+	/* The Farming page's three parts, in order. */
+	private static final String FARM_RUNS = "Farm runs";
+	private static final String PATCHES = "Patches";
 	private static final String FAVOURITES = "Favourites";
-	private static final String MY_RUNS = "My runs";
-	private static final String SPECIAL = "Special";
-	private static final String ALL_TREES = "All trees";
+	private static final String PLACES = "All places";
 	private static final String CONTRACT = "Farming contract";
-	/* After the kind chips: whether each spirit tree spot has a tree (never a farm timer). */
 	private static final String SPIRIT_TREES = "Spirit trees";
-	private static final List<String> FARM_GROUPS = Arrays.asList(ALL_PATCHES, FAVOURITES, MY_RUNS, SPECIAL, ALL_TREES, CONTRACT);
+	private static final String MORE_KINDS = "more:kinds";
 	/* Sub-filter values in the order they're offered. */
 	private static final List<String> TAG_ORDER = Arrays.asList("Easy", "Medium", "Hard", "Elite", "Master", "Grandmaster", "Not started", "In progress");
 	static final BufferedImage LOGO = ImageUtil.loadImageResource(GoalsPanel.class, "goals_icon.png");
-	/* The combat achievements book, as Nib Tracker shows it (OSRS Wiki's Combat achievements detail image, made small). */
-	static final BufferedImage CA_BOOK = ImageUtil.loadImageResource(GoalsPanel.class, "combat_achievements.png");
+	/* The kinds of goal with a picture of their own, as the website shows them (from the OSRS Wiki, made small). */
+	static final Map<String, BufferedImage> PICTURES = Map.of(
+		"Combat achievements", ImageUtil.loadImageResource(GoalsPanel.class, "combat_achievements.png"),
+		"Quests", ImageUtil.loadImageResource(GoalsPanel.class, "quests.png"),
+		"Achievement diaries", ImageUtil.loadImageResource(GoalsPanel.class, "achievement_diaries.png"));
 	/* What hangs off a main goal (its parts) sits this far in. */
 	private static final int CHILD_INDENT = 24;
 	/* A value longer than this goes on a row's second line (the contract's "Ready · then see Jane..."). */
@@ -231,6 +233,8 @@ class GoalsPanel extends PluginPanel
 	/* The Farming picker: the chip it's open on (null when shut), what's ticked, and the row last clicked for shift-click.
 	   It lives here until Done, so the redraws while it's open (timers, a new feed) don't close it or lose the ticks. */
 	private String picking;
+	/* The kind of patch picked on the Farming page, by key, or empty. */
+	private String kind = "";
 	final Set<String> picked = new LinkedHashSet<>();
 	private String pickAnchor;
 	/* An open kind in it, in expanded. */
@@ -462,23 +466,72 @@ class GoalsPanel extends PluginPanel
 		redraw();
 	}
 
-	/**
-	 * The Farming page's kind chips, sorted: each patch kind's label once, leaving out tree kinds (All trees has them) and
-	 * any label a group chip already uses.
-	 */
-	static List<String> kindChips(List<PatchView> patches)
+	/** The kinds these patches are of, by key, each with its label: in the order they're offered. */
+	static Map<String, String> kinds(List<PatchView> patches)
 	{
-		List<String> kinds = new ArrayList<>();
-		for (PatchView p : patches)
-		{
-			if (!p.kindLabel.isEmpty() && !FarmGroups.tree(p.kind) && !kinds.contains(p.kindLabel) && !FARM_GROUPS.contains(p.kindLabel)
-				&& !SPIRIT_TREES.equals(p.kindLabel))
+		Map<String, String> out = new LinkedHashMap<>();
+		FarmGroups.kinds().forEach(k -> patches.stream().filter(p -> k.equals(p.kind)).findFirst().ifPresent(p -> out.put(k, p.kindLabel)));
+		return out;
+	}
+
+	/**
+	 * Kinds of patch as pictures to press, three to a row: the usual ones and those picked, and the rest once More is pressed.
+	 * counts has how many are ready, for the kinds with any.
+	 */
+	JComponent kindTiles(Map<String, String> kinds, Set<String> on, Map<String, Long> counts, Consumer<String> press)
+	{
+		boolean all = expanded.contains(MORE_KINDS);
+		JPanel tiles = clear(new GridLayout(0, 3, 4, 4));
+		List<String> usual = kinds.keySet().stream().limit(FarmGroups.USUAL).collect(Collectors.toList());
+		kinds.forEach((kind, label) -> {
+			if (all || usual.contains(kind) || on.contains(kind))
 			{
-				kinds.add(p.kindLabel);
+				Tile t = new Tile(label, on.contains(kind), counts.getOrDefault(kind, 0L), () -> press.accept(kind));
+				itemIcon(FarmGroups.kindIcon(kind), ICON, t::picture);
+				tiles.add(t);
+			}
+		});
+		if (kinds.size() > usual.size())
+		{
+			Tile more = new Tile(all ? "Fewer" : kinds.size() - usual.size() + " more", false, 0, () -> flip(expanded, MORE_KINDS));
+			more.picture(new MarkIcon(all ? Look.Mark.BACK : Look.Mark.OPEN, Look.MUTED));
+			tiles.add(more);
+		}
+		return tiles;
+	}
+
+	/** A kind of patch: its picture over its name, and how many are ready. Outlined when it's picked. */
+	private static final class Tile extends Press
+	{
+		private final String text;
+		private final boolean on;
+		private final long ready;
+
+		Tile(String text, boolean on, long ready, Runnable run)
+		{
+			super(54, Look.RADIUS, run);
+			this.text = text;
+			this.on = on;
+			this.ready = ready;
+			setToolTipText(ready > 0 ? text + ", " + ready + " ready" : text);
+		}
+
+		@Override
+		void draw(Graphics2D g, int w, int h)
+		{
+			Look.box(g, 0, 0, w, h, Look.RADIUS, on || hovered ? Look.TILE_HI : Look.TILE, on ? Look.ACCENT : hovered ? Look.LINE_HI : null);
+			if (picture != null)
+			{
+				picture.paintIcon(this, g, (w - picture.getIconWidth()) / 2, 20 - picture.getIconHeight() / 2);
+			}
+			String shown = Look.cut(Look.SMALL, text, w - 4);
+			Look.text(g, Look.SMALL, on ? Look.FG : Look.FG_2, shown, (w - Look.width(Look.SMALL, shown)) / 2, h - 8);
+			if (ready > 0)
+			{
+				String n = String.valueOf(ready);
+				Look.text(g, Look.VALUE, Look.GOOD, n, w - 6 - Look.width(Look.VALUE, n), 16);
 			}
 		}
-		kinds.sort(String::compareTo);
-		return kinds;
 	}
 
 	void redraw()
@@ -574,17 +627,13 @@ class GoalsPanel extends PluginPanel
 		{
 			set.accept(new Glyph(true, true));
 		}
-		else if ("Combat achievements".equals(kind))
+		else if (PICTURES.containsKey(QUESTS_DIARIES.equals(kind) ? "Quests" : kind))
 		{
-			set.accept(new ImageIcon(fitTo(CA_BOOK, 19)));
-		}
-		else if ("Bosses".equals(kind))
-		{
-			set.accept(skillIcon(Skill.SLAYER, 19));
+			set.accept(new ImageIcon(fitTo(PICTURES.get(QUESTS_DIARIES.equals(kind) ? "Quests" : kind), 19)));
 		}
 		else
 		{
-			itemIcon(fallbackItem(QUESTS_DIARIES.equals(kind) ? "Quests" : kind), 19, set);
+			itemIcon(fallbackItem(kind), 19, set);
 		}
 	}
 
@@ -635,46 +684,73 @@ class GoalsPanel extends PluginPanel
 
 	private void farmingPage(Extras extras)
 	{
-		// Farm data or a contract: the contract row works with the website closed.
-		if (!extras.farmOn || extras.allRegions.isEmpty() && extras.contract == null)
+		if (!extras.farmOn)
 		{
-			list.add(note(extras.farmOn ? "No farm timers yet. They come from RuneLite's Time Tracking plugin."
-				: "Turn on Farming in the panel in this plugin's settings."));
+			list.add(note("Turn on Farming in the panel in this plugin's settings."));
 			return;
 		}
-		// The groups first, then one chip per kind of patch you have a timer on (Herbs, Hespori...), each with its crop's icon.
-		Map<String, Integer> kindIcons = new HashMap<>();
-		for (PatchView p : extras.patches)
+		filters(FARMING, Arrays.asList(FARM_RUNS, PATCHES, FAVOURITES));
+		switch (filter.getOrDefault(FARMING, FARM_RUNS))
 		{
-			if (p.itemId > 0)
-			{
-				kindIcons.putIfAbsent(p.kindLabel, p.itemId);
-			}
+			case PATCHES:
+				patchesPage(extras);
+				break;
+			case FAVOURITES:
+				farmFavourites(extras);
+				break;
+			default:
+				yourRuns(extras);
 		}
-		// Kinds with no crop to show yet (no Time Tracking data) use their own picture.
-		for (PatchView p : extras.patches)
+	}
+
+	/** Every kind of patch to press, over the patches of the one picked, or the contract and every place with none picked. */
+	private void patchesPage(Extras x)
+	{
+		Map<String, String> kinds = kinds(x.every());
+		if (!x.spiritTrees.isEmpty())
 		{
-			if (FarmGroups.kindIcon(p.kind) > 0)
-			{
-				kindIcons.putIfAbsent(p.kindLabel, FarmGroups.kindIcon(p.kind));
-			}
+			kinds.put(FarmGroups.SPIRIT_TREE, SPIRIT_TREES);
 		}
-		List<String> chips = new ArrayList<>(FARM_GROUPS);
-		chips.addAll(kindChips(extras.patches));
-		if (!extras.allRegions.isEmpty() && !extras.spiritTrees.isEmpty())
+		// These two were on the game screen in older versions: they're here only to be taken off it.
+		if (x.pins.contains(Favourites.SPECIAL_PIN))
 		{
-			chips.add(SPIRIT_TREES);
+			kinds.put(FarmGroups.SPECIALS, "Special");
 		}
-		kindIcons.put(SPECIAL, ItemID.HESPORI_SEED);
-		kindIcons.put(MY_RUNS, ItemID.DRAMEN_STAFF);
-		kindIcons.put(ALL_TREES, ItemID.MAGIC_LOGS);
-		kindIcons.put(CONTRACT, extras.contract != null && extras.contract.itemId > 0 ? extras.contract.itemId : ItemID.SEED_BOX);
-		kindIcons.put(SPIRIT_TREES, ItemID.PLANTPOT_SPIRIT_TREE_SAPLING);
-		Map<String, Icon> fixed = new HashMap<>();
-		fixed.put(ALL_PATCHES, farmingIcon(16));
-		fixed.put(FAVOURITES, new Glyph(true, true));
-		filters(FARMING, chips, kindIcons, fixed, farmDefault(extras));
-		farmingView(extras);
+		if (x.pins.contains(Favourites.TREES_PIN))
+		{
+			kinds.put(FarmGroups.ALL_TREES, "All trees");
+		}
+		if (!kinds.containsKey(kind))
+		{
+			kind = "";
+		}
+		Map<String, Long> ready = x.patches.stream().filter(p -> p.ready).collect(Collectors.groupingBy(p -> p.kind, Collectors.counting()));
+		list.add(kindTiles(kinds, Collections.singleton(kind), ready, k -> {
+			picking = null;
+			kind = k.equals(kind) ? "" : k;
+			redraw();
+		}));
+		switch (kind)
+		{
+			case "":
+				if (x.contract != null)
+				{
+					list.add(card(contractCard(x)));
+				}
+				places(x);
+				break;
+			case FarmGroups.SPIRIT_TREE:
+				spiritTrees(x);
+				break;
+			case FarmGroups.SPECIALS:
+				farmGroup(x, kinds.get(kind), Favourites.SPECIAL_PIN, FarmGroups::special);
+				break;
+			case FarmGroups.ALL_TREES:
+				farmGroup(x, kinds.get(kind), Favourites.TREES_PIN, FarmGroups::tree);
+				break;
+			default:
+				kindView(x, kinds.get(kind));
+		}
 	}
 
 	/** One farm run's stops in order, each with its teleport and patches. */
@@ -701,49 +777,28 @@ class GoalsPanel extends PluginPanel
 		}
 	}
 
+	/** A page's sub-filters (tiers, quest state...) as chips, on as many rows as it takes for every one to show. The first is picked until another is. */
 	private void filters(String page, List<String> options)
 	{
-		filters(page, options, Collections.emptyMap(), Collections.emptyMap(), options.isEmpty() ? ALL : options.get(0));
-	}
-
-	/**
-	 * A page's sub-filters (tiers, quest state, patch kinds...) as chips in a grid that wraps onto as many rows as it needs,
-	 * so every option shows. Chips can carry an item icon (a crop for each patch kind) or a fixed one (the Farming skill, ★).
-	 * The given default is shown until a chip is picked; it isn't saved, so it can follow the data.
-	 */
-	private void filters(String page, List<String> options, Map<String, Integer> iconItems, Map<String, Icon> fixedIcons, String byDefault)
-	{
-		String first = options.contains(byDefault) ? byDefault : options.isEmpty() ? ALL : options.get(0);
-		String current = filter.getOrDefault(page, first);
+		String current = filter.getOrDefault(page, options.get(0));
 		if (!options.contains(current))
 		{
-			current = first;
+			current = options.get(0);
 			filter.remove(page);
 		}
 		if (options.size() <= 1)
 		{
 			return;
 		}
-		// Three short chips to a row (All, Due, Done); two when any has an icon or a longer label (Not started, Elite...).
-		boolean short3 = iconItems.isEmpty() && fixedIcons.isEmpty() && options.stream().allMatch(o -> o.length() <= 6);
-		JPanel chips = clear(new GridLayout(0, short3 ? 3 : 2, 4, 4));
+		boolean three = options.stream().allMatch(o -> Look.width(Look.SMALL, o) <= 58);
+		JPanel chips = clear(new GridLayout(0, three ? 3 : 2, 4, 4));
 		for (String o : options)
 		{
-			Chip chip = new Chip(CONTRACT.equals(o) ? "Contract" : o, o.equals(current), () -> {
+			chips.add(new Chip(o, o.equals(current), () -> {
 				picking = null;
 				filter.put(page, o);
 				redraw();
-			});
-			Integer item = iconItems.get(o);
-			if (fixedIcons.get(o) != null)
-			{
-				chip.picture(fixedIcons.get(o));
-			}
-			else if (item != null && item > 0)
-			{
-				itemIcon(item, 16, chip::picture);
-			}
-			chips.add(chip);
+			}));
 		}
 		top.add(chips);
 	}
@@ -829,10 +884,10 @@ class GoalsPanel extends PluginPanel
 		boolean farmOn;
 		final List<DailyView> dailies = new ArrayList<>();
 		/* Shown regions in order (soonest first) with their patches, and every patch on its own, hidden regions' too
-		   (hiding is for All patches only), ready first. */
+		   (hiding is for All places only), ready first. */
 		final List<Region> regions = new ArrayList<>();
 		final List<PatchView> patches = new ArrayList<>();
-		/* Every region with a timer, shown or not, for the All patches picker. */
+		/* Every region with a timer, shown or not, for the All places picker. */
 		final List<String> allRegions = new ArrayList<>();
 		final Set<String> hiddenRegions = new HashSet<>();
 		/* The Farming Guild contract row, or null when there's neither farm data nor a contract. */
@@ -853,11 +908,17 @@ class GoalsPanel extends PluginPanel
 		final List<Routines.Board> boards = new ArrayList<>();
 		/* The patches as the runs they're done in, and the open goals' ids (the Slayer task's too), the latest to move first. */
 		final List<PatchGroups.Group> farmGroups = new ArrayList<>();
-		/* The bird houses' ids, whether or not they hold anything. */
-		final List<String> birdHouses = new ArrayList<>();
+		/* The patches RuneLite has nothing on: they can go in a run all the same. And the stops for any patches, in order. */
+		final List<PatchView> unseen = new ArrayList<>();
+		Function<Collection<String>, List<SentRun.Stop>> route = ids -> Collections.emptyList();
 		/* The runs with the player's own and those saved on the website in place of the kinds they're made of. */
 		final List<PatchGroups.Group> farmRuns = new ArrayList<>();
 		final List<String> latest = new ArrayList<>();
+
+		List<PatchView> every()
+		{
+			return Stream.concat(patches.stream(), unseen.stream()).collect(Collectors.toList());
+		}
 
 		/** A page's favourites, or another list saved with them (see Favourites). */
 		Set<String> list(String name)
@@ -1003,6 +1064,8 @@ class GoalsPanel extends PluginPanel
 	static final class PatchView
 	{
 		final String region;
+		/* What its place is called: Hosidius, in the Kourend region. */
+		String place = "";
 		final String crop;
 		final String status;
 		final String travel;
@@ -1103,12 +1166,6 @@ class GoalsPanel extends PluginPanel
 		return m;
 	}
 
-	/** The Farming chip shown until one is picked: the contract when there's no farm data but a contract, else All patches. */
-	private static String farmDefault(Extras x)
-	{
-		return x.allRegions.isEmpty() && x.contract != null ? CONTRACT : ALL_PATCHES;
-	}
-
 	/** Favourites' Farming section: the page's favourite patches and the contract, ready first. False (and nothing) when none. */
 	private boolean farmingOverview(Extras x)
 	{
@@ -1116,7 +1173,7 @@ class GoalsPanel extends PluginPanel
 		{
 			return false;
 		}
-		Map<String, PatchView> byId = patchesById(x);
+		Map<String, PatchView> byId = byId(x.patches);
 		List<String> shown = farmIds(x, byId, favourites(FARMING));
 		if (shown.isEmpty())
 		{
@@ -1129,14 +1186,9 @@ class GoalsPanel extends PluginPanel
 		return true;
 	}
 
-	private static Map<String, PatchView> patchesById(Extras x)
+	private static Map<String, PatchView> byId(List<PatchView> patches)
 	{
-		Map<String, PatchView> byId = new HashMap<>();
-		for (PatchView p : x.patches)
-		{
-			byId.putIfAbsent(p.id, p);
-		}
-		return byId;
+		return patches.stream().collect(Collectors.toMap(p -> p.id, p -> p, (a, b) -> a));
 	}
 
 	/** The favourites given that are there now (a patch with a timer, or the contract), in the order saved. */
@@ -1179,36 +1231,45 @@ class GoalsPanel extends PluginPanel
 		}
 	}
 
-	/** My runs: the farm runs put together here or on the website, each opening to its stops, and making a new one. */
-	private void myRuns(Extras x)
+	/** The farm runs set up here or on the website, each opening to its stops, setting up another, and the ones there are without that. */
+	private void yourRuns(Extras x)
 	{
 		if (picking(RunBuilder.PICK))
 		{
 			builder.parts(x).forEach(list::add);
 			return;
 		}
-		List<PatchGroups.Group> runs = only(x.farmRuns, g -> g.saved || OwnRuns.own(g.key));
-		list.add(head(MY_RUNS + "  ·  " + runs.size(), "New run", () -> builder.open(Collections.emptyList())));
-		if (runs.isEmpty())
+		Predicate<PatchGroups.Group> made = g -> g.saved || OwnRuns.own(g.key);
+		List<PatchGroups.Group> yours = only(x.farmRuns, made), others = only(x.farmRuns, made.negate());
+		list.add(head("Your farm runs", null, null));
+		if (yours.isEmpty())
 		{
-			list.add(note("Put any patches together as one run: only your herbs, or your trees and bird houses. You get one route for all of it."));
-			list.add(Press.main("New run", () -> builder.open(Collections.emptyList())));
-			Set<String> favs = favourites(FARMING);
-			if (!favs.isEmpty())
-			{
-				list.add(Press.button("Make one from your favourites", () -> builder.open(favs)));
-			}
+			list.add(note("Put any patches together as one run, such as your trees and bird houses. You get one route for all of it."));
 		}
-		for (PatchGroups.Group g : runs)
+		// The only one is open from the start.
+		yours.forEach(g -> run(x, g, yours.size() == 1));
+		list.add(yours.isEmpty() ? Press.main("Set up a run", () -> builder.open(Collections.emptyList()))
+			: Press.button("Set up a run", Look.Mark.ADD, 30, () -> builder.open(Collections.emptyList())));
+		Set<String> favs = favourites(FARMING);
+		if (yours.isEmpty() && !favs.isEmpty())
 		{
-			String key = "run:" + g.key;
-			// The only one is open from the start.
-			boolean open = expanded.contains(key) != (runs.size() == 1);
-			list.add(card(home.runData(g, open, () -> flip(expanded, key))));
-			if (open)
-			{
-				runInFull(x, g);
-			}
+			list.add(Press.button("Set one up from your favourites", () -> builder.open(favs)));
+		}
+		if (!others.isEmpty())
+		{
+			list.add(head("What you have growing", null, null));
+			others.forEach(g -> run(x, g, false));
+		}
+	}
+
+	private void run(Extras x, PatchGroups.Group g, boolean unfolded)
+	{
+		String key = "run:" + g.key;
+		boolean open = expanded.contains(key) != unfolded;
+		list.add(card(home.runData(g, open, () -> flip(expanded, key))));
+		if (open)
+		{
+			runInFull(x, g);
 		}
 	}
 
@@ -1216,8 +1277,13 @@ class GoalsPanel extends PluginPanel
 	private void runInFull(Extras x, PatchGroups.Group g)
 	{
 		Press start = Press.main("Start run", () -> startRun(g));
-		list.add(OwnRuns.own(g.key) ? HomePage.beside(start, Press.button("Edit", () -> builder.edit(g)), 62) : start);
-		Map<String, PatchView> byId = patchesById(x);
+		boolean own = OwnRuns.own(g.key);
+		list.add(own ? HomePage.beside(start, Press.button("Edit", () -> builder.edit(g)), 62) : start);
+		if (own)
+		{
+			RunBuilder.gear().forEach(list::add);
+		}
+		Map<String, PatchView> byId = byId(x.every());
 		int n = 0;
 		for (FarmPlan.Stop s : g.stops)
 		{
@@ -1391,41 +1457,6 @@ class GoalsPanel extends PluginPanel
 		return groups;
 	}
 
-	/** The Farming page: the view its chip picks. Ready rows come first in each. */
-	private void farmingView(Extras x)
-	{
-		String f = filter.getOrDefault(FARMING, farmDefault(x));
-		switch (f)
-		{
-			case ALL_PATCHES:
-				allPatches(x);
-				break;
-			case FAVOURITES:
-				farmFavourites(x);
-				break;
-			case SPECIAL:
-				farmGroup(x, SPECIAL, Favourites.SPECIAL_PIN, FarmGroups::special, "No special patches with timers yet.");
-				break;
-			case ALL_TREES:
-				farmGroup(x, ALL_TREES, Favourites.TREES_PIN, FarmGroups::tree, "No tree patches with timers yet.");
-				break;
-			case MY_RUNS:
-				myRuns(x);
-				break;
-			case CONTRACT:
-				if (x.contract != null)
-				{
-					list.add(card(contractCard(x)));
-				}
-				break;
-			case SPIRIT_TREES:
-				spiritTrees(x);
-				break;
-			default:
-				kindView(x, f);
-		}
-	}
-
 	/** Spirit trees: each spot and whether a tree is planted there; a green bar when grown, amber when diseased or dead, grey while growing. */
 	private void spiritTrees(Extras x)
 	{
@@ -1458,17 +1489,17 @@ class GoalsPanel extends PluginPanel
 		}
 	}
 
-	/** All patches: the shown regions folding open to their patches; "edit" opens the picker of which regions show. */
-	private void allPatches(Extras x)
+	/** The shown regions folding open to their patches; "edit" opens the picker of which regions show. */
+	private void places(Extras x)
 	{
-		String key = "farm:" + ALL_PATCHES;
-		boolean picker = ALL_PATCHES.equals(picking);
+		String key = "farm:" + PLACES;
+		boolean picker = PLACES.equals(picking);
 		Runnable edit = picker || x.allRegions.isEmpty() ? null : () -> {
 			List<String> shown = new ArrayList<>(x.allRegions);
 			shown.removeAll(x.hiddenRegions);
-			openPicker(key, ALL_PATCHES, shown);
+			openPicker(key, PLACES, shown);
 		};
-		if (!section(key, ALL_PATCHES, x.regions.size(), edit, GoalTracker.FARMING))
+		if (!section(key, PLACES, x.regions.size(), edit, GoalTracker.FARMING))
 		{
 			return;
 		}
@@ -1482,7 +1513,7 @@ class GoalsPanel extends PluginPanel
 		}
 		if (x.allRegions.isEmpty())
 		{
-			list.add(note("No farm timers from Nib Tracker yet."));
+			list.add(note("No farm timers yet. They come from RuneLite's Time Tracking plugin."));
 		}
 		else if (x.regions.isEmpty())
 		{
@@ -1525,7 +1556,7 @@ class GoalsPanel extends PluginPanel
 	{
 		String key = "fav:" + FARMING;
 		Set<String> favs = favourites(FARMING);
-		Map<String, PatchView> byId = patchesById(x);
+		Map<String, PatchView> byId = byId(x.patches);
 		List<String> shown = farmIds(x, byId, favs);
 		boolean picker = FAVOURITES.equals(picking);
 		if (!section(key, FAVOURITES, shown.size(), picker ? null : () -> openPicker(key, FAVOURITES, favs), Favourites.groupPin(FARMING)))
@@ -1548,19 +1579,14 @@ class GoalsPanel extends PluginPanel
 		farmFavouriteRows(x, byId, shown, false);
 	}
 
-	/** Special or All trees, under a heading per kind, ready first: hidden regions too (hiding is for All patches only). */
-	private void farmGroup(Extras x, String name, String pin, Predicate<String> kinds, String none)
+	/** Special or All trees, under a heading per kind, ready first: hidden regions too (hiding is for All places only). */
+	private void farmGroup(Extras x, String name, String pin, Predicate<String> kinds)
 	{
 		List<PatchView> ps = only(x.patches, p -> kinds.test(p.kind));
-		if (!section("farm:" + name, name, ps.size(), null, pin))
+		if (section("farm:" + name, name, ps.size(), null, pin))
 		{
-			return;
+			kindRows(x, ps);
 		}
-		if (ps.isEmpty())
-		{
-			list.add(note(none));
-		}
-		kindRows(x, ps);
 	}
 
 	/** A small heading inside a group (one kind of patch), with its count; it doesn't fold. */
@@ -1572,27 +1598,16 @@ class GoalsPanel extends PluginPanel
 	/** A quiet heading over some rows, with something to press on its right when there is one. */
 	static JComponent head(String title, String link, Runnable run)
 	{
-		return head(title, link == null ? new JLabel[0] : new JLabel[]{link(link, run)});
-	}
-
-	static JComponent head(String title, JLabel... links)
-	{
-		JPanel p = clear(new BorderLayout(6, 0));
+		JPanel p = clear(new BorderLayout(16, 0));
 		p.setBorder(new EmptyBorder(6, 2, 2, 2));
 		JLabel l = new JLabel(title);
 		l.setFont(Look.SMALL);
 		l.setForeground(Look.MUTED);
 		l.setMinimumSize(new Dimension(0, 0));
 		p.add(l, BorderLayout.CENTER);
-		JPanel east = clear(new FlowLayout(FlowLayout.RIGHT, 0, 0));
-		for (JLabel k : links)
+		if (link != null)
 		{
-			k.setBorder(new EmptyBorder(0, 10, 0, 0));
-			east.add(k);
-		}
-		if (links.length > 0)
-		{
-			p.add(east, BorderLayout.EAST);
+			p.add(link(link, run), BorderLayout.EAST);
 		}
 		return p;
 	}
@@ -1623,7 +1638,7 @@ class GoalsPanel extends PluginPanel
 		c.valueColour = stateColour(p.ready, p.attention, Look.FG_2);
 		c.progress = p.progress;
 		c.barDone = p.ready;
-		c.sub = FarmRows.sub(p.region, p.name, p.travel);
+		c.sub = FarmRows.sub(p.place, p.name, p.travel);
 		c.tooltip = p.travelHow.isEmpty() ? null : tip(p.crop, p.travelHow);
 		c.menu = patchMenu(x, p);
 		c.starMenu = true;
@@ -1650,7 +1665,7 @@ class GoalsPanel extends PluginPanel
 			i.setEnabled(!in || g.patches.size() > 1);
 			m.add(i);
 		}
-		m.add(item("New farm run with this", () -> {
+		m.add(item("Set up a run with this", () -> {
 			openRuns();
 			builder.open(Collections.singletonList(p.id));
 		}));
@@ -1764,7 +1779,7 @@ class GoalsPanel extends PluginPanel
 		goals.toggleFavourite(Favourites.HIDDEN_RUNS, key);
 	}
 
-	/** A picker of patches (and the contract, when there is one) by kind, each kind with a box that ticks all of it. done is given every id offered. */
+	/** A picker of patches (and the contract, when there is one) by kind, each kind with a box that ticks all of it. done is given every id offered. With no name for its button, each tick counts at once. */
 	List<JComponent> patchPicker(List<PatchView> patches, FarmGroups.ContractView contract, String save, Consumer<List<String>> done)
 	{
 		List<String> ids = new ArrayList<>(), labels = new ArrayList<>(), kinds = new ArrayList<>();
@@ -1775,10 +1790,10 @@ class GoalsPanel extends PluginPanel
 			kinds.add(CONTRACT);
 		}
 		byKind(patches).forEach((kind, ps) -> {
-			ps.sort(Comparator.comparing((PatchView p) -> p.region).thenComparing(p -> p.name));
+			ps.sort(Comparator.comparing((PatchView p) -> p.place).thenComparing(p -> p.name));
 			ps.forEach(p -> {
 				ids.add(p.id);
-				labels.add(FarmRows.sub(p.region, p.name, ""));
+				labels.add(FarmRows.sub(p.place, p.name, ""));
 				kinds.add(kind);
 			});
 		});
@@ -1807,7 +1822,7 @@ class GoalsPanel extends PluginPanel
 	/** Opens Farming on the player's runs. */
 	void openRuns()
 	{
-		filter.put(FARMING, MY_RUNS);
+		filter.put(FARMING, FARM_RUNS);
 		open(FARMING);
 	}
 
@@ -1834,6 +1849,8 @@ class GoalsPanel extends PluginPanel
 			});
 			repaint();
 		};
+		// The rows are drawn again once the tick that was pressed has finished.
+		Runnable ticked = save == null ? () -> SwingUtilities.invokeLater(this::redraw) : sync;
 		JPanel bar = clear(new GridLayout(1, 3, 4, 0));
 		bar.add(Press.button("Select all", null, 26, () -> {
 			picked.addAll(ids);
@@ -1844,8 +1861,11 @@ class GoalsPanel extends PluginPanel
 			sync.run();
 		}));
 		bar.add(Press.main(save, done));
-		out.add(bar);
-		out.add(note(groups.isEmpty() ? "Shift-click ticks a range." : "Tick a whole kind, or open it to pick single patches."));
+		if (save != null)
+		{
+			out.add(bar);
+			out.add(note(groups.isEmpty() ? "Shift-click ticks a range." : "Tick a whole kind, or open it to pick single patches."));
+		}
 		for (int i = 0; i < ids.size(); i++)
 		{
 			int index = i;
@@ -1862,7 +1882,7 @@ class GoalsPanel extends PluginPanel
 					{
 						picked.removeAll(of);
 					}
-					sync.run();
+					ticked.run();
 				});
 				heads.put(head, of);
 				String key = PICK + groups.get(i);
@@ -1877,7 +1897,7 @@ class GoalsPanel extends PluginPanel
 				// The anchor is held by id: a feed refresh can redraw the list in another order mid-pick (gone: -1, one row).
 				FarmRows.tickRange(ids, shift && pickAnchor != null ? ids.indexOf(pickAnchor) : -1, index, box.isSelected(), picked);
 				pickAnchor = ids.get(index);
-				sync.run();
+				ticked.run();
 			});
 			boxes.add(box);
 			if (groups.isEmpty() || expanded.contains(PICK + groups.get(i)))
@@ -1918,9 +1938,12 @@ class GoalsPanel extends PluginPanel
 			return;
 		}
 		patchRows(x, ps);
-		if (ps.isEmpty())
+		List<PatchView> rest = only(x.unseen, p -> label.equals(p.kindLabel));
+		if (!rest.isEmpty())
 		{
-			list.add(note("No patches of this kind."));
+			String names = rest.stream().map(p -> p.place).distinct().sorted().collect(Collectors.joining(", "));
+			list.add(note("empty".equals(rest.get(0).state) ? "Empty: " + names + "."
+				: "Not seen yet: " + names + ". RuneLite times a patch once you've been near it."));
 		}
 	}
 
@@ -1980,6 +2003,30 @@ class GoalsPanel extends PluginPanel
 	JMenuItem pinItem(String pin, String what, boolean pinned)
 	{
 		return item(pinned ? "Remove" + what + " from game screen" : "Show" + what + " on game screen", () -> goals.togglePin(pin));
+	}
+
+	/** Every patch there is, the player's first. */
+	List<PatchView> patches()
+	{
+		return lastExtras.every();
+	}
+
+	/** Titles on one tile, each with its lines under it. */
+	static JComponent lines(Map<String, String> of)
+	{
+		Surface p = new Surface(false);
+		p.setLayout(new DynamicGridLayout(0, 1, 0, 1));
+		p.setBorder(new EmptyBorder(4, 10, 8, 10));
+		of.forEach((title, lines) -> {
+			Wrap t = new Wrap(title, Look.VALUE, Look.FG, ROOM - 20, 2);
+			t.setBorder(new EmptyBorder(4, 0, 0, 0));
+			p.add(t);
+			for (String line : lines.split("\n"))
+			{
+				p.add(new Wrap(line, Look.SMALL, Look.MUTED, ROOM - 20, 0));
+			}
+		});
+		return p;
 	}
 
 	/** A quiet line of text in the list, wrapped to the panel so a long one is never cut short. */
@@ -2431,9 +2478,9 @@ class GoalsPanel extends PluginPanel
 	/** Skill icon, the item's own picture if it's a tradeable item, or a picture for the kind of goal. */
 	private void icon(Row r, JLabel label)
 	{
-		if ("Combat achievements".equals(r.category))
+		if (PICTURES.containsKey(r.category))
 		{
-			label.setIcon(icons.computeIfAbsent("ca", k -> new ImageIcon(fitTo(CA_BOOK, ICON))));
+			label.setIcon(icons.computeIfAbsent(r.category, k -> new ImageIcon(fitTo(PICTURES.get(k), ICON))));
 			return;
 		}
 		if (r.skill != null)
@@ -2965,14 +3012,12 @@ class GoalsPanel extends PluginPanel
 	{
 		switch (category)
 		{
-			case "Quests":
-				return ItemID.SKILLCAPE_QP;
+			case "Bosses":
+				return ItemID.SKULL;
 			case "Collection log":
 				return ItemID.COLLECTION_LOG;
 			case "Items":
 				return ItemID.COINS;
-			case "Achievement diaries":
-				return ItemID.SKILLCAPE_AD_TRIMMED;
 			case "Skills":
 				return ItemID.SKILLCAPE_MAX;
 			default:

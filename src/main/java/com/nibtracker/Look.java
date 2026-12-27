@@ -70,7 +70,7 @@ final class Look
 
 	enum Mark
 	{
-		NEXT, BACK, OPEN, DONE, SITE, SYNC, PLAY
+		NEXT, BACK, OPEN, DONE, SITE, SYNC, PLAY, ADD
 	}
 
 	private Look()
@@ -289,6 +289,10 @@ final class Look
 				break;
 			case PLAY:
 				g.fill(path(p, x, y, 2.5, 1, 10.5, 6, 2.5, 11));
+				break;
+			case ADD:
+				g.draw(new Line2D.Double(x + 1.5, y + 6, x + 10.5, y + 6));
+				g.draw(new Line2D.Double(x + 6, y + 1.5, x + 6, y + 10.5));
 				break;
 		}
 	}
