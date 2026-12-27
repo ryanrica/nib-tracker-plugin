@@ -36,11 +36,11 @@ public class DrawnTest
 	{
 		Drawn drawn = new Drawn();
 		int[] first = frame(g -> drawn.show(g, this::box, "a", 20));
-		int once = times;
+		assertEquals(2, times);
 		int[] second = frame(g -> drawn.show(g, this::box, "a", 20));
-		assertEquals(once, times);
+		assertEquals(2, times);
 		frame(g -> drawn.show(g, this::box, "a", 24));
-		assertEquals(2 * once, times);
+		assertEquals(3, times);
 		int[] straight = frame(this::box);
 		for (int i = 0; i < straight.length; i++)
 		{

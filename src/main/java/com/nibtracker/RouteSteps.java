@@ -6,6 +6,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import lombok.EqualsAndHashCode;
 import lombok.RequiredArgsConstructor;
 import net.runelite.api.coords.WorldPoint;
 
@@ -43,6 +44,7 @@ class RouteSteps
 	}
 
 	/** A line of the box: done ones are dimmed, and the one to do now stands out. */
+	@EqualsAndHashCode
 	@RequiredArgsConstructor
 	static final class Line
 	{

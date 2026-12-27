@@ -8,14 +8,17 @@ import java.awt.image.BufferedImage;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import javax.inject.Inject;
 import javax.inject.Singleton;
+import lombok.EqualsAndHashCode;
 import lombok.RequiredArgsConstructor;
 import net.runelite.api.MenuAction;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.ui.overlay.Overlay;
 import net.runelite.client.ui.overlay.OverlayPosition;
+import net.runelite.client.util.AsyncBufferedImage;
 
 /**
  * The box on the game screen while a place from the website is being shown: where to, how far, and the step to do now; or a
@@ -32,6 +35,7 @@ class RouteOverlay extends Overlay
 	private static final String ROUTE = "Nib Tracker route";
 
 	/** What's shown: a heading with something on its right, the steps, what comes after them, and how far along the player is (null once there). */
+	@EqualsAndHashCode
 	@RequiredArgsConstructor
 	private static final class Shown
 	{
@@ -46,7 +50,9 @@ class RouteOverlay extends Overlay
 	private final NibTrackerConfig config;
 	private final ItemManager items;
 	private volatile Shown shown;
+	/* The box as last drawn, drawn again when it changes or its picture finishes loading. */
 	private final Drawn drawn = new Drawn();
+	private final AtomicInteger loaded = new AtomicInteger();
 	private Runnable next = () -> { };
 	/* Whether the menu offers the next stop. */
 	private boolean stops;
@@ -119,6 +125,10 @@ class RouteOverlay extends Overlay
 			int boss = BossIcon.item(place), item = boss > 0 ? boss : fallback;
 			icon = item > 0 ? items.getImage(item) : GoalsPanel.LOGO;
 			iconFor = place;
+			if (icon instanceof AsyncBufferedImage)
+			{
+				((AsyncBufferedImage) icon).onLoaded(loaded::incrementAndGet);
+			}
 		}
 		return icon;
 	}
@@ -133,7 +143,7 @@ class RouteOverlay extends Overlay
 		}
 		int size = config.overlaySize().px;
 		NibTrackerConfig.OverlayStyle style = config.overlayStyle();
-		return drawn.show(g, on -> draw(on, s, size, style), s, size, style);
+		return drawn.show(g, on -> draw(on, s, size, style), s, size, style, loaded.get());
 	}
 
 	private static Dimension draw(Graphics2D g, Shown s, int size, NibTrackerConfig.OverlayStyle style)
