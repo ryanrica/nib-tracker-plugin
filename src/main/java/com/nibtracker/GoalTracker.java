@@ -128,6 +128,9 @@ class GoalTracker
 	private List<Routines.Patch> farm = Collections.emptyList();
 	private PatchPredictor predictor;
 	private FarmPlan plan;
+	/* Every patch there is, and the player's as they are with the rest after them. */
+	private List<Routines.Patch> all = Collections.emptyList();
+	private List<Routines.Patch> every = Collections.emptyList();
 	private final Map<String, Long> tickedOff = new HashMap<>();
 	/* Whether each daily task was due when last looked at, so one getting done can have a pop-up. */
 	private final Map<String, Boolean> dailyWasDue = new HashMap<>();
@@ -216,6 +219,7 @@ class GoalTracker
 			// The tables in the jar, read once and off the client thread.
 			plan = FarmPlan.load(gson);
 			predictor = PatchPredictor.load(gson);
+			all = predictor.every();
 		}
 		dirty = true;
 	}
@@ -311,13 +315,7 @@ class GoalTracker
 				out.add(s.trim());
 			}
 		}
-		// Old tree-kind pins become one All trees pin, saved so it sticks (their chips are gone).
-		Set<String> migrated = Favourites.migrateTreePins(out);
-		if (!migrated.equals(out))
-		{
-			configManager.setConfiguration(NibTrackerConfig.GROUP, NibTrackerConfig.PINNED_GOALS, String.join(",", migrated));
-		}
-		return migrated;
+		return out;
 	}
 
 	/** Logged in and stats loaded. */
@@ -618,7 +616,7 @@ class GoalTracker
 	/** Client thread. A farm run to follow, planned from where its patches are and how they're doing. */
 	SentRun run(PatchGroups.Group g)
 	{
-		return plan.run(g.name, g.patches, farm, System.currentTimeMillis());
+		return plan.run(g.name, g.patches, every, System.currentTimeMillis());
 	}
 
 	/** Whether farming is worked out here from Time Tracking: while linked and farming timers are on. */
@@ -700,8 +698,11 @@ class GoalTracker
 		x.farmRuns.addAll(PatchGroups.of(farm, runs, x.list(Favourites.HIDDEN_RUNS), now));
 		if (plan != null)
 		{
-			x.birdHouses.addAll(plan.birdHouses());
-			x.farmRuns.forEach(g -> g.stops = plan.stops(g.patches, farm));
+			every = FarmRows.every(farm, all);
+			every.stream().skip(farm.size()).forEach(p -> x.unseen.add(view(p, now)));
+			List<Routines.Patch> snapshot = every;
+			x.route = ids -> plan.route(ids, snapshot, now);
+			x.farmRuns.forEach(g -> g.stops = plan.stops(g.patches, every));
 		}
 		// The first page's number counts the runs it shows, not the ones kept off it.
 		x.farmGroups.addAll(PatchGroups.of(PatchGroups.without(farm, x.farmRuns, x.list(Favourites.HIDDEN_RUNS)), now));
@@ -719,7 +720,7 @@ class GoalTracker
 		List<Routines.Patch> readyNow = new ArrayList<>();
 		Routines.Patch next = null;
 		boolean anyGrowing = false;
-		// Every patch goes in x.patches (hiding is for All patches only); only shown regions go in x.regions.
+		// Every patch goes in x.patches (hiding is for the list of places only); only shown regions go in x.regions.
 		for (Map.Entry<String, List<Routines.Patch>> e : regions)
 		{
 			List<Routines.Patch> ps = new ArrayList<>(e.getValue());
@@ -738,19 +739,7 @@ class GoalTracker
 				{
 					next = p;
 				}
-				GoalsPanel.PatchView v = new GoalsPanel.PatchView(p.region, FarmRows.title(p),
-					FarmRows.status(p, now), p.travel, p.travelHow, isReady, p.itemId);
-				v.id = p.id();
-				v.name = p.name;
-				v.kind = p.kind;
-				v.state = p.state;
-				v.progress = isReady ? 1 : p.progress;
-				v.attention = p.needsAttention();
-				v.kindLabel = p.kindLabel;
-				v.order = p.order;
-				v.stop = p.stop;
-				v.travelCat = p.travelCat;
-				v.travelItem = p.travelItem;
+				GoalsPanel.PatchView v = view(p, now);
 				if (r != null)
 				{
 					r.patches.add(v);
@@ -816,6 +805,25 @@ class GoalTracker
 		}
 		pinnedSingles(now, pins, onScreen, x, rows, sorted, dueAt);
 		return x;
+	}
+
+	private GoalsPanel.PatchView view(Routines.Patch p, long now)
+	{
+		boolean ready = FarmRows.ready(p, now);
+		GoalsPanel.PatchView v = new GoalsPanel.PatchView(p.region, FarmRows.title(p), FarmRows.status(p, now), p.travel, p.travelHow, ready, p.itemId);
+		v.id = p.id();
+		v.place = plan == null ? p.region : plan.called(v.id);
+		v.name = p.name;
+		v.kind = p.kind;
+		v.state = p.state;
+		v.progress = ready ? 1 : p.progress;
+		v.attention = p.needsAttention();
+		v.kindLabel = p.kindLabel;
+		v.order = p.order;
+		v.stop = p.stop;
+		v.travelCat = p.travelCat;
+		v.travelItem = p.travelItem;
+		return v;
 	}
 
 	/**
@@ -939,56 +947,36 @@ class GoalTracker
 		return out;
 	}
 
-	/** A tab's favourites list on the game screen, live: one line per favourite, ready (or due) ones first. */
+	/**
+	 * A tab's favourites on the game screen, live and ready (or due) ones first, less what's there already on its own: goals
+	 * and tasks one by one, patches by kind, as a dozen herbs say no more than how many are ready.
+	 */
 	private void favouritesBox(String tab, Set<String> favs, long now, List<GoalOverlay.Entry> onScreen, GoalsPanel.Extras x,
 		List<GoalsPanel.Row> rows, Map<String, Routines.Patch> patches, Map<String, Routines.Daily> daily, Map<String, Long> dueAt)
 	{
-		String box = "★ " + tab + " favourites";
 		List<GoalOverlay.Entry> out = new ArrayList<>();
 		if (FARMING_BOX.equals(tab))
 		{
-			for (String id : favs)
+			if (favs.contains(FarmGroups.CONTRACT_ID) && x.contract != null && !x.pins.contains(FarmGroups.CONTRACT_ID))
 			{
-				if (FarmGroups.CONTRACT_ID.equals(id))
-				{
-					if (x.contract != null)
-					{
-						out.add(contractEntry(x.contract, box));
-					}
-				}
-				else if (patches.containsKey(id))
-				{
-					out.add(patchEntry(patches.get(id), now, box));
-				}
+				out.add(contractEntry(x.contract, tab));
 			}
+			favs.stream().map(patches::get).filter(Objects::nonNull)
+				.filter(p -> !x.pins.contains(Favourites.patchPin(p.id())) && !x.pins.contains(Favourites.kindPin(p.kind)))
+				.collect(Collectors.groupingBy(p -> p.kindLabel, LinkedHashMap::new, Collectors.toList()))
+				.forEach((kind, ps) -> out.add(ps.size() == 1 ? patchEntry(ps.get(0), now, tab) : kindEntry(tab, kind, ps, now)));
 		}
 		else if (DAILIES_BOX.equals(tab))
 		{
-			// Only the ones due, like a pinned task: done (or not due yet) they leave the screen until they're due again,
-			// and with none due the box goes too.
-			for (String id : favs)
-			{
-				Routines.Daily d = daily.get(id);
-				if (d != null && dueAt.get(d.id) <= now)
-				{
-					out.add(dailyEntry(d, dueAt.get(d.id), now, box));
-				}
-			}
+			// Only the ones due, like a pinned task: done (or not due yet) they leave the screen until they're due again.
+			favs.stream().map(daily::get).filter(d -> d != null && dueAt.get(d.id) <= now && !x.pins.contains(Favourites.dailyPin(d.id)))
+				.forEach(d -> out.add(dailyEntry(d, dueAt.get(d.id), now, tab)));
 		}
 		else
 		{
-			Map<String, GoalsPanel.Row> byId = new HashMap<>();
-			for (GoalsPanel.Row r : rows)
-			{
-				byId.putIfAbsent(r.id, r);
-			}
 			for (String id : favs)
 			{
-				GoalsPanel.Row r = byId.get(id);
-				if (r != null)
-				{
-					out.add(goalEntry(r, box));
-				}
+				rows.stream().filter(r -> r.id.equals(id) && !x.pins.contains(id)).findFirst().ifPresent(r -> out.add(goalEntry(r, tab)));
 			}
 		}
 		onScreen.addAll(FarmRows.readyFirst(out, e -> e.ready));
@@ -1110,7 +1098,8 @@ class GoalTracker
 		{
 			tip.append("</br>Next: ").append(Text.escapeJagex(next.region)).append(", ").append(Text.escapeJagex(next.crop)).append(" in ").append(Routines.left(next.readyAt - now));
 		}
-		BufferedImage icon = ps.get(0).itemId > 0 ? itemManager.getImage(ps.get(0).itemId) : skillIcons.getSkillImage(Skill.FARMING, true);
+		int item = ps.get(0).itemId > 0 ? ps.get(0).itemId : FarmGroups.kindIcon(ps.get(0).kind);
+		BufferedImage icon = item > 0 ? itemManager.getImage(item) : skillIcons.getSkillImage(Skill.FARMING, true);
 		String value = !ready.isEmpty() ? ready.size() + " ready" : next == null ? FarmRows.idle(ps) : Routines.left(next.readyAt - now);
 		String detail = route.length() > 0 ? route.toString() : next == null ? "" : "Next: " + next.region;
 		return new GoalOverlay.Entry(box, icon, kind, value, detail, FarmRows.readyShare(ps, now), !ready.isEmpty(), tip.toString());
@@ -1421,7 +1410,7 @@ class GoalTracker
 		dirty = true;
 	}
 
-	/** Swing thread. Sets every hidden farming region at once (the All patches picker's Done). */
+	/** Swing thread. Sets every hidden farming region at once (the place picker's Done). */
 	void setHiddenRegions(Set<String> hidden)
 	{
 		configManager.setConfiguration(NibTrackerConfig.GROUP, NibTrackerConfig.HIDDEN_FARM_REGIONS, String.join(",", hidden));
@@ -1496,11 +1485,11 @@ class GoalTracker
 	/** The icon for a goal on screen: its skill, its item, or a picture for its kind. Looked up once. */
 	private BufferedImage overlayIcon(GoalsPanel.Row r)
 	{
-		if ("Combat achievements".equals(r.category))
+		if (GoalsPanel.PICTURES.containsKey(r.category))
 		{
-			return GoalsPanel.CA_BOOK; // the combat achievements book, as on the Nib Tracker site
+			return GoalsPanel.PICTURES.get(r.category);
 		}
-		String key = r.skill != null ? "skill:" + r.skill.name() : r.item != null ? "item:" + r.item.toLowerCase(Locale.ROOT) : "id:" + r.fallbackItem;
+		String key = r.skill != null ? "skill:" + r.skill.name() : r.itemId > 0 ? "id:" + r.itemId : r.item != null ? "item:" + r.item.toLowerCase(Locale.ROOT) : "id:" + r.fallbackItem;
 		BufferedImage cached = overlayIcons.get(key);
 		if (cached != null)
 		{
@@ -1546,9 +1535,6 @@ class GoalTracker
 			case "skill_level":
 			case "skill_xp":
 				skill = skill(g.str("skill"));
-				break;
-			case "kc":
-				skill = BossIcon.item(g.str("boss")) > 0 ? null : Skill.SLAYER;
 				break;
 			case "clog_item":
 			case "item_owned":

@@ -20,7 +20,6 @@ import java.util.stream.Collectors;
 import javax.swing.Icon;
 import javax.swing.ImageIcon;
 import javax.swing.JComponent;
-import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.border.EmptyBorder;
@@ -80,7 +79,7 @@ final class HomePage
 		{
 			sent(out, sent, route);
 		}
-		if (!all.isEmpty())
+		if (x.farmOn)
 		{
 			farmRuns(out, all, runs, top, x);
 		}
@@ -96,17 +95,16 @@ final class HomePage
 			out.addAll(panel.builder.parts(x));
 			return;
 		}
-		JLabel make = GoalsPanel.link("New run", () -> panel.builder.open(Collections.emptyList()));
-		make.setToolTipText("Put any patches together as one run");
 		if (panel.picking(RUNS_SHOWN))
 		{
-			out.add(GoalsPanel.head("Farm runs to show here", make));
+			out.add(GoalsPanel.head("Farm runs to show here", null, null));
 			out.addAll(panel.runPicker(all));
 			return;
 		}
-		JLabel edit = GoalsPanel.link("Edit", () -> panel.openPicker("", RUNS_SHOWN, keys(runs, g -> g.key)));
-		edit.setToolTipText("Pick which farm runs show here");
-		out.add(GoalsPanel.head(off == 0 ? "Farm runs" : "Farm runs, " + off + " hidden", edit, make));
+		JComponent head = GoalsPanel.head(off == 0 ? "Farm runs" : "Farm runs, " + off + " hidden", all.isEmpty() ? null : "Choose",
+			() -> panel.openPicker("", RUNS_SHOWN, keys(runs, g -> g.key)));
+		head.setToolTipText("Choose which farm runs show here");
+		out.add(head);
 		if (top != null)
 		{
 			out.add(runCard(top, x));
@@ -123,6 +121,7 @@ final class HomePage
 				panel.redraw();
 			}));
 		}
+		out.add(Press.button("Set up a run", Look.Mark.ADD, 30, () -> panel.builder.open(Collections.emptyList())));
 	}
 
 	private void workingOn(List<JComponent> out, GoalLayout.Layout layout, GoalsPanel.Extras x)
@@ -354,7 +353,7 @@ final class HomePage
 		String pin = Favourites.runPin(g.key);
 		m.add(panel.pinItem(pin, "", panel.pinned(pin)));
 		m.add(GoalsPanel.item(panel.favourites(Favourites.HIDDEN_RUNS).contains(g.key) ? "Show on the first page" : "Hide from the first page", () -> panel.hideRun(g.key)));
-		m.add(GoalsPanel.item(g.saved ? "Edit on the website" : OwnRuns.own(g.key) ? "Edit run" : "New run from this", () -> {
+		m.add(GoalsPanel.item(g.saved ? "Edit on the website" : OwnRuns.own(g.key) ? "Edit run" : "Set up a run from this", () -> {
 			if (g.saved)
 			{
 				LinkBrowser.browse(FARM_PAGE);
@@ -374,7 +373,7 @@ final class HomePage
 		GoalsPanel.Card c = runData(g, true, () -> toggle(g));
 		c.bare = true;
 		tile.add(panel.card(c));
-		if (g.ready > 0)
+		if (g.start())
 		{
 			tile.add(padded(Press.main("Start run", () -> panel.startRun(g))));
 		}
@@ -393,7 +392,7 @@ final class HomePage
 			{
 				places.put(place, new ArrayList<>());
 			}
-			x.patches.stream().filter(p -> s.ids.contains(p.id))
+			x.every().stream().filter(p -> s.ids.contains(p.id))
 				.forEach(p -> places.computeIfAbsent(g.stops.size() > 1 ? place : p.name.isEmpty() ? p.crop : p.name, k -> new ArrayList<>()).add(p));
 		}
 		JPanel lines = GoalsPanel.clear(new DynamicGridLayout(0, 1, 0, 5));
@@ -412,7 +411,7 @@ final class HomePage
 			return;
 		}
 		Press hide = Press.button("Hide run", null, 26, () -> panel.hideRun(g.key));
-		hide.setToolTipText("Take it off this page. Edit, above, brings it back.");
+		hide.setToolTipText("Take it off this page. Choose, above, brings it back.");
 		quiet.add(hide);
 		tile.add(quiet);
 	}
@@ -422,10 +421,6 @@ final class HomePage
 
 	private JComponent placeLine(String place, List<GoalsPanel.PatchView> at)
 	{
-		if (at.isEmpty())
-		{
-			return panel.cropLine(0, place, GoalsPanel.CROP_TEXT + OUT, 2, GoalsPanel.value("Empty", Look.MUTED, false));
-		}
 		long ready = at.stream().filter(p -> p.ready).count();
 		GoalsPanel.PatchView first = at.stream().filter(p -> p.ready).findFirst().orElse(
 			at.stream().filter(p -> p.attention).findFirst().orElse(at.stream().filter(p -> "growing".equals(p.state)).findFirst().orElse(at.get(0))));
@@ -445,13 +440,13 @@ final class HomePage
 		{
 			c.sub = g.ready + " ready";
 			c.subColour = Look.GOOD;
-			c.play = open ? null : () -> panel.startRun(g);
 		}
 		else
 		{
 			c.value = g.wait;
 			c.valueColour = Look.MUTED;
 		}
+		c.play = open || !g.start() ? null : () -> panel.startRun(g);
 		if (g.attention > 0)
 		{
 			c.sub = (c.sub.isEmpty() ? "" : c.sub + ", ") + g.attention + (g.attention == 1 ? " needs care" : " need care");

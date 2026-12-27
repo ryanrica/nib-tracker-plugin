@@ -36,6 +36,12 @@ final class PatchGroups
 		final Set<String> patches = new HashSet<>();
 		List<FarmPlan.Stop> stops = Collections.emptyList();
 		private long soonest;
+
+		/** Whether there's something to do on it: in one of the player's own, also a patch that's empty or that RuneLite hasn't seen. */
+		boolean start()
+		{
+			return ready > 0 || OwnRuns.own(key) && patches.size() > total;
+		}
 	}
 
 	/* Always being filled or emptied, and on the way of every herb run: not a run of its own. */
@@ -68,8 +74,9 @@ final class PatchGroups
 			g.saved = !OwnRuns.own(r.id);
 			if (!g.saved)
 			{
-				// Also those with nothing in them now, such as bird houses left empty.
+				// Also those RuneLite has nothing on, such as bird houses left empty.
 				r.patches.forEach(q -> g.patches.add(q[0] + "|" + q[2] + "|" + q[1]));
+				g.wait = ps.isEmpty() ? g.patches.size() == 1 ? "1 patch" : g.patches.size() + " patches" : g.wait;
 			}
 			out.add(g);
 			if (g.saved || !hidden.contains(g.key))

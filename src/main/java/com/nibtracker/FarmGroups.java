@@ -3,6 +3,7 @@ package com.nibtracker;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -133,26 +134,51 @@ final class FarmGroups
 		return TREES.contains(kind);
 	}
 
-	/* A picture for each kind of special patch, for when none of its patches has a crop to show (no Time Tracking data). */
-	private static final Map<String, Integer> KIND_ICONS = new HashMap<>();
+	/* Not kinds of patch: the player's spirit trees, and the two groups that can only be taken off the game screen now. */
+	static final String SPIRIT_TREE = "spirit_tree", SPECIALS = "special", ALL_TREES = "trees";
+	/* How many of the kinds most players farm, which come first. */
+	static final int USUAL = 8;
+	/* The kinds of patch in the order they're offered, each with a picture that's always the same, whatever the player grows. */
+	private static final Map<String, Integer> KINDS = new LinkedHashMap<>();
 
 	static
 	{
-		KIND_ICONS.put("crystal_tree", ItemID.CRYSTAL_TREE_SEED);
-		KIND_ICONS.put("seaweed", ItemID.GIANT_SEAWEED);
-		KIND_ICONS.put("mushroom", ItemID.BITTERCAP_MUSHROOM);
-		KIND_ICONS.put("calquat", ItemID.CALQUAT_FRUIT);
-		KIND_ICONS.put("celastrus", ItemID.CELASTRUS_TREE_SEED);
-		KIND_ICONS.put("belladonna", ItemID.BELLADONNA_SEED);
-		KIND_ICONS.put("anima", ItemID.ANIMA_KRONOS);
-		KIND_ICONS.put("hespori", ItemID.HESPORI_SEED);
-		KIND_ICONS.put("cactus", ItemID.CACTUS_SPINE);
+		KINDS.put("herb", ItemID.RANARR_WEED);
+		KINDS.put("allotment", ItemID.WATERMELON);
+		KINDS.put("flower", ItemID.LIMPWURT_ROOT);
+		KINDS.put("tree", ItemID.YEW_LOGS);
+		KINDS.put("fruit_tree", ItemID.PAPAYA);
+		KINDS.put(FarmPlan.BIRD_HOUSE, ItemID.BIRDHOUSE_YEW);
+		KINDS.put("hardwood", ItemID.MAHOGANY_LOGS);
+		KINDS.put("hespori", ItemID.HESPORI_SEED);
+		KINDS.put("seaweed", ItemID.GIANT_SEAWEED);
+		KINDS.put("cactus", ItemID.CACTUS_SPINE);
+		KINDS.put("bush", ItemID.REDBERRIES);
+		KINDS.put("hops", ItemID.HAMMERSTONE_HOPS);
+		KINDS.put("mushroom", ItemID.BITTERCAP_MUSHROOM);
+		KINDS.put("calquat", ItemID.CALQUAT_FRUIT);
+		KINDS.put("celastrus", ItemID.CELASTRUS_TREE_SEED);
+		KINDS.put("redwood", ItemID.REDWOOD_LOGS);
+		KINDS.put("crystal_tree", ItemID.CRYSTAL_TREE_SEED);
+		KINDS.put("belladonna", ItemID.BELLADONNA_SEED);
+		KINDS.put("anima", ItemID.ANIMA_KRONOS);
+		KINDS.put("grape", ItemID.GRAPES);
+		KINDS.put(PatchGroups.COMPOST, ItemID.BUCKET_SUPERCOMPOST);
+		KINDS.put(SPIRIT_TREE, ItemID.PLANTPOT_SPIRIT_TREE_SAPLING);
+		KINDS.put(SPECIALS, ItemID.HESPORI_SEED);
+		KINDS.put(ALL_TREES, ItemID.MAGIC_LOGS);
 	}
 
-	/** The kind's own picture, or 0 when it has none (its crops' pictures are used). */
+	/** Every kind, in the order to offer them. */
+	static Set<String> kinds()
+	{
+		return KINDS.keySet();
+	}
+
+	/** The kind's own picture, or 0 when it has none. */
 	static int kindIcon(String kind)
 	{
-		return KIND_ICONS.getOrDefault(kind, 0);
+		return KINDS.getOrDefault(kind, 0);
 	}
 
 	/** The contract for this produce item id, or null when it isn't a contract crop. */
