@@ -5,7 +5,9 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 
@@ -238,22 +240,38 @@ final class Routines
 		List<Stop> out = new ArrayList<>();
 		for (JsonObject o : objects(e, 60))
 		{
-			int n = (int) num(o, "stop");
-			String place = str(o, "place");
-			if (n > 0 && !place.isEmpty())
+			Stop s = stop(o);
+			if (s.stop > 0 && !s.place.isEmpty())
 			{
-				Stop s = new Stop(n, place);
-				for (JsonObject t : objects(o.get("teles"), 6))
-				{
-					if (!str(t, "travel").isEmpty())
-					{
-						s.teles.add(new Tele(str(t, "travel"), str(t, "how"), str(t, "cat"), str(t, "item")));
-					}
-				}
 				out.add(s);
 			}
 		}
 		return out;
+	}
+
+	/** The stops at patches RuneLite has nothing on, which have no number, by each patch's "region|kind". */
+	static Map<String, Stop> unseen(JsonElement e)
+	{
+		Map<String, Stop> out = new HashMap<>();
+		for (JsonObject o : objects(e, 60))
+		{
+			Stop s = stop(o);
+			objects(o.get("at"), 20).forEach(p -> out.put(str(p, "r") + "|" + str(p, "k"), s));
+		}
+		return out;
+	}
+
+	private static Stop stop(JsonObject o)
+	{
+		Stop s = new Stop((int) num(o, "stop"), str(o, "place"));
+		for (JsonObject t : objects(o.get("teles"), 6))
+		{
+			if (!str(t, "travel").isEmpty())
+			{
+				s.teles.add(new Tele(str(t, "travel"), str(t, "how"), str(t, "cat"), str(t, "item")));
+			}
+		}
+		return s;
 	}
 
 	static List<Run> runs(JsonElement e)

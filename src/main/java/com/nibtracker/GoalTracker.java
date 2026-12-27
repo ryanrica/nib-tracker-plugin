@@ -120,6 +120,8 @@ class GoalTracker
 	private List<Routines.Patch> feedFarm = Collections.emptyList();
 	/* The one run over every kind of patch, stop by stop, with each stop's teleports (see Routines.Stop). */
 	private List<Routines.Stop> feedRoute = Collections.emptyList();
+	/* The stops at patches RuneLite has nothing on (see Routines.unseen). */
+	private Map<String, Routines.Stop> feedUnseen = Collections.emptyMap();
 	/* The farm runs saved on the website. */
 	private List<Routines.Run> feedRuns = Collections.emptyList();
 	/* The player's live bingo boards, for the panel's Bingo tab. */
@@ -395,6 +397,7 @@ class GoalTracker
 			}
 			feedFarm = Routines.farm(settings.get("farm"));
 			feedRoute = Routines.route(settings.get("route"));
+			feedUnseen = Routines.unseen(settings.get("unseen"));
 			feedRuns = Routines.runs(settings.get("runs"));
 			feedBingo = Routines.bingo(settings.get("bingo"));
 			JsonElement aliases = settings.get("kcAliases");
@@ -698,7 +701,7 @@ class GoalTracker
 		x.farmRuns.addAll(PatchGroups.of(farm, runs, x.list(Favourites.HIDDEN_RUNS), now));
 		if (plan != null)
 		{
-			every = FarmRows.every(farm, all);
+			every = FarmRows.every(farm, FarmRows.travels(all, feedUnseen, skip));
 			every.stream().skip(farm.size()).forEach(p -> x.unseen.add(view(p, now)));
 			List<Routines.Patch> snapshot = every;
 			x.route = ids -> plan.route(ids, snapshot, now);

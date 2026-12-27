@@ -354,17 +354,29 @@ final class FarmRows
 		{
 			Routines.Stop s = stops.get(p.stop);
 			Routines.Tele t = s == null || p.travel.isEmpty() || !excluded(p.travel, excluded) ? null : pick(s, excluded);
-			if (t != null)
-			{
-				p = copy(p);
-				p.travel = t.travel;
-				p.travelHow = t.how;
-				p.travelCat = t.cat;
-				p.travelItem = t.item;
-			}
-			out.add(p);
+			out.add(t == null ? p : by(p, t));
 		}
 		return out;
+	}
+
+	/** The patches RuneLite has nothing on with the way to each, where the website sent one. */
+	static List<Routines.Patch> travels(List<Routines.Patch> all, Map<String, Routines.Stop> unseen, List<String> excluded)
+	{
+		return all.stream().map(p -> {
+			Routines.Stop s = unseen.get(p.region + "|" + p.kind);
+			Routines.Tele t = s == null ? null : pick(s, excluded);
+			return t == null ? p : by(p, t);
+		}).collect(Collectors.toList());
+	}
+
+	private static Routines.Patch by(Routines.Patch p, Routines.Tele t)
+	{
+		Routines.Patch c = copy(p);
+		c.travel = t.travel;
+		c.travelHow = t.how;
+		c.travelCat = t.cat;
+		c.travelItem = t.item;
+		return c;
 	}
 
 	/** A copy, so merging leaves the rows it was given as they were. */
