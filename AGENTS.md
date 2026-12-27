@@ -19,6 +19,11 @@
 
 - Don't scan the entire scene every tick or frame. Use events such as object and npc (de)spawn to track what you care about and maintain your own collection.
 - Keep the computations in Overlays, which are run each frame, to a minimum.
+- `SpeedTest` checks these, and finds new boxes, side panels and listeners by itself. Its messages say what to do instead; its limits only go down:
+  - A box on the game screen draws through `Drawn.show`, so an unchanged frame only copies its kept picture. Everything it shows is passed to `show`, or it won't change on screen. A new box gets a case in `boxes()`.
+  - A closed side panel isn't built. It keeps what it would show and is built once, when it opens (`GoalsPanel.show`).
+  - `ItemManager.search` and looking through the map or everyone on it stay where they are now, and aren't used in more places.
+  - A listener for an event that comes many times a tick (`ClientTick`, `ScriptPreFired`, ...) leaves on its first line unless it's the one it wants.
 
 ## API Usage
 
