@@ -101,6 +101,8 @@ public class SiteSendsTest
 		}
 	};
 
+	private String keptPath;
+	private final java.util.Set<String> plugins = new java.util.HashSet<>();
 	private boolean there;
 	private String next;
 
@@ -125,6 +127,24 @@ public class SiteSendsTest
 		{
 			did.add("route " + name + " " + to.getX() + "," + to.getY() + "," + to.getPlane());
 			return planner;
+		}
+
+		@Override
+		boolean on(String plugin)
+		{
+			return plugins.contains(plugin);
+		}
+
+		@Override
+		void tell(String plugin, String what, Map<String, Object> data)
+		{
+			did.add(plugin + " " + what + " " + new java.util.TreeMap<>(data));
+		}
+
+		@Override
+		RouteProgress progress()
+		{
+			return null;
 		}
 
 		@Override
@@ -211,6 +231,18 @@ public class SiteSendsTest
 		}
 	})
 	{
+		@Override
+		String savedPath()
+		{
+			return keptPath;
+		}
+
+		@Override
+		void savePath(String saved)
+		{
+			keptPath = saved;
+		}
+
 		@Override
 		long now()
 		{
@@ -710,5 +742,169 @@ public class SiteSendsTest
 		assertTrue(did.stream().anyMatch(d -> d.startsWith("setup ")));
 		sends.check(null);
 		assertNull(started);
+	}
+
+	private static final String PATH = "{\"kind\":\"path\",\"id\":\"p1\",\"data\":{\"name\":\"Desert Treasure II\",\"steps\":["
+		+ "{\"id\":\"1\",\"type\":\"quest\",\"title\":\"Druidic Ritual\",\"params\":{\"quest\":\"Druidic Ritual\",\"x\":2916,\"y\":3484,\"p\":0},\"info\":\"Talk to Kaqemeex\"},"
+		+ "{\"id\":\"2\",\"type\":\"skill_level\",\"title\":\"50 Firemaking\",\"params\":{\"skill\":\"Firemaking\",\"level\":50},\"info\":\"Burn maple logs\"},"
+		+ "{\"id\":\"3\",\"type\":\"item_owned\",\"title\":\"Rune crossbow\",\"params\":{\"item\":\"Rune crossbow\",\"itemId\":9185,\"qty\":1},\"info\":\"Buy it in Keldagrim\"},"
+		+ "{\"id\":\"4\",\"type\":\"quest\",\"title\":\"The Dig Site\",\"params\":{\"quest\":\"The Dig Site\",\"x\":3363,\"y\":3337,\"p\":0},\"info\":\"\"}]}}";
+	private final GoalProgress.Facts facts = new GoalProgress.Facts();
+
+	private void path(String... quests)
+	{
+		if (facts.levels.isEmpty())
+		{
+			firemaking(36);
+		}
+		quests(quests);
+		sends.looks(g -> GoalTracker.row(g, GoalProgress.compute(g, facts), "https://nibtracker.com"));
+		answer = reply(PATH);
+		sends.check(null);
+		answer = reply();
+	}
+
+	private void firemaking(int level)
+	{
+		facts.levels.put("firemaking", level);
+		facts.xp.put("firemaking", level * 1000L);
+	}
+
+	private void quests(String... done)
+	{
+		for (String q : done)
+		{
+			facts.quests.put(q.toLowerCase(), "FINISHED");
+		}
+	}
+
+	@Test
+	public void takesAPathAndGoesOnAsItsStepsAreDone()
+	{
+		path();
+		assertTrue(did.toString(), did.contains("say Nib Tracker: Desert Treasure II, step 1 of 4: Druidic Ritual."));
+		assertTrue(did.toString(), did.contains("route Druidic Ritual 2916,3484,0"));
+		assertTrue(panel, panel.contains("1/4 Druidic Ritual: Talk to Kaqemeex (way) (on)"));
+
+		facts.quests.put("druidic ritual", "IN_PROGRESS");
+		plugins.add("Quest Helper");
+		did.clear();
+		sends.follow();
+		assertEquals("[clear route]", did.toString());
+		assertTrue(panel, panel.contains("Right-click it in your quest list"));
+
+		quests("Druidic Ritual");
+		sends.follow();
+		assertTrue(did.toString(), did.contains("say Nib Tracker: Druidic Ritual done. Step 2 of 4: 50 Firemaking."));
+		assertTrue(panel, panel.contains("2/4 50 Firemaking: You're 36. Burn maple logs"));
+		did.clear();
+		sends.follow();
+		assertEquals("[]", did.toString());
+
+		firemaking(50);
+		sends.follow();
+		assertTrue(panel, panel.contains("3/4 Rune crossbow"));
+		facts.bankSeen = true;
+		facts.bank.put("rune crossbow", 1L);
+		sends.follow();
+		assertTrue(did.toString(), did.contains("route The Dig Site 3363,3337,0"));
+		quests("The Dig Site");
+		sends.follow();
+		assertTrue(did.toString(), did.contains("say Nib Tracker: The Dig Site done. That was the last step to Desert Treasure II."));
+		assertFalse(panel, panel.contains("Desert Treasure II"));
+	}
+
+	@Test
+	public void aPathPartlyDoneStartsAtItsFirstOpenStep()
+	{
+		firemaking(99);
+		path("Druidic Ritual");
+		assertTrue(panel, panel.contains("3/4 Rune crossbow"));
+		assertFalse(did.toString(), did.stream().anyMatch(d -> d.startsWith("route")));
+	}
+
+	@Test
+	public void aPathAlreadyDoneSaysSo()
+	{
+		facts.bankSeen = true;
+		facts.bank.put("rune crossbow", 1L);
+		firemaking(50);
+		path("Druidic Ritual", "The Dig Site");
+		assertTrue(did.toString(), did.contains("say Nib Tracker: Desert Treasure II is done already."));
+		assertFalse(panel, panel.contains("Desert Treasure II"));
+	}
+
+	@Test
+	public void aPathIsKeptForItsCharacterAndNeverGoesBack()
+	{
+		path("Druidic Ritual");
+		facts.quests.clear();
+		String main = keptPath;
+		keptPath = null;
+		sends.login();
+		sends.follow();
+		assertFalse(panel, panel.contains("Desert Treasure II"));
+		keptPath = main;
+		did.clear();
+		sends.login();
+		sends.follow();
+		assertTrue(panel, panel.contains("2/4 50 Firemaking"));
+		assertTrue(did.toString(), did.stream().noneMatch(d -> d.startsWith("route") || d.startsWith("say")));
+		now += 60_000;
+		sends.check(null);
+		assertTrue(asked.toString(), asked.get(asked.size() - 1).contains("p1"));
+	}
+
+	@Test
+	public void aPathLeavesTheirOwnRouteAlone()
+	{
+		answer = reply(ROUTE);
+		sends.check(null);
+		path();
+		assertFalse(did.toString(), did.contains("route Druidic Ritual 2916,3484,0"));
+		assertTrue(panel, panel.contains("Druidic Ritual: Talk to Kaqemeex (way)"));
+		quests("Druidic Ritual");
+		sends.follow();
+		assertFalse(did.toString(), did.contains("clear route"));
+		sends.showStep();
+		assertFalse(did.toString(), did.stream().anyMatch(d -> d.startsWith("route 50")));
+	}
+
+	@Test
+	public void aPathThatsLetGoStaysAway()
+	{
+		path();
+		sends.clearPath();
+		assertTrue(did.toString(), did.contains("clear route"));
+		sends.login();
+		sends.follow();
+		assertFalse(panel, panel.contains("Desert Treasure II"));
+		assertTrue(asked.get(asked.size() - 1).toString(), keptPath.startsWith("4 "));
+	}
+
+	@Test
+	public void noPathWhileSendsAreOff()
+	{
+		path();
+		on = false;
+		sends.settingsChanged();
+		quests("Druidic Ritual");
+		did.clear();
+		sends.follow();
+		assertEquals("[]", did.toString());
+		on = true;
+		sends.settingsChanged();
+		assertTrue(panel, panel.contains("2/4 50 Firemaking"));
+	}
+
+	@Test
+	public void anItemsGuideIsNotEnoughRunesWhenThatsOn()
+	{
+		plugins.add("Not Enough Runes");
+		path("Druidic Ritual");
+		firemaking(50);
+		sends.follow();
+		sends.openStep();
+		assertTrue(did.toString(), did.contains("notenoughrunes displayItemById {itemId=9185}"));
 	}
 }

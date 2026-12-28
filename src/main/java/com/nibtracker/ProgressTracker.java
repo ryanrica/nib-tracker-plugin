@@ -3,8 +3,10 @@ package com.nibtracker;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import javax.inject.Inject;
@@ -239,6 +241,19 @@ class ProgressTracker
 		emitIfChanged("snapshot_quests", d);
 	}
 
+	private static boolean done(Client client, Object[] diary, int tier)
+	{
+		boolean karamjaEarly = "Karamja".equals(diary[0]) && tier < 3;
+		return client.getVarbitValue((Integer) diary[tier + 1]) >= (karamjaEarly ? 2 : 1);
+	}
+
+	/** Client thread. Whether a diary's tier ("Hard") is done. */
+	static boolean diaryDone(Client client, String region, String tier)
+	{
+		int i = Arrays.asList(DIARY_TIERS).indexOf(tier.toLowerCase(Locale.ROOT));
+		return i >= 0 && Arrays.stream(DIARIES).anyMatch(d -> d[0].equals(region) && done(client, d, i));
+	}
+
 	private void snapshotDiaries()
 	{
 		JsonObject regions = new JsonObject();
@@ -247,10 +262,8 @@ class ProgressTracker
 			JsonObject tiers = new JsonObject();
 			for (int i = 0; i < DIARY_TIERS.length; i++)
 			{
-				int value = client.getVarbitValue((Integer) d[i + 1]);
-				boolean karamjaEarly = "Karamja".equals(d[0]) && i < 3;
 				JsonObject t = new JsonObject();
-				t.addProperty("complete", karamjaEarly ? value >= 2 : value >= 1);
+				t.addProperty("complete", done(client, d, i));
 				t.add("tasks", new JsonArray());
 				tiers.add(DIARY_TIERS[i], t);
 			}

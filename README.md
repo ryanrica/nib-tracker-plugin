@@ -20,8 +20,8 @@ Click the Nib Tracker logo on RuneLite's sidebar. The first page says what to do
 
 - **Four numbers**: patches ready, daily tasks due, how far along your goals are, and your bingo board. Click one to open its
   page, and the arrow by a page's name to come back.
-- **One bright card**: the route or farm run you're on, with the step to do now. With neither, it's the farm run that's ready,
-  or your daily tasks.
+- **One bright card**: the route or farm run you're on, with the step to do now. With neither, it's the step you're on in a
+  path you follow, else the farm run that's ready, or your daily tasks.
 - **Farm runs**: your patches as the runs they're done in (herbs with the allotments and flowers beside them, trees, bird
   houses...), ready ones first and then the soonest. Click one to see its places under it, in the order to do them. **Choose**
   picks which runs show here (or open one and press **Hide run**), and the number at the top counts only those.
@@ -125,6 +125,10 @@ Tracker** on). Then press **Send to RuneLite** in Nib Tracker and click back int
   tabs aren't touched: if you already have one called "vorkath", ours is "vorkath nib".
   RuneLite shows the same tag tabs on every account, so the plugin lists only the ones you sent while playing the account you're
   on. The others are back when you log in to theirs, and all of them if you turn the plugin off.
+- **A path to a goal**, such as Desert Treasure II with everything it takes, shows one step at a time on the panel's first page:
+  a quest, a level, a diary or an item, with what to do. **Show the way** leads to where a quest starts, and **Guide** opens the item in Not
+  Enough Runes if you have that plugin, and otherwise a page. When a step is done, the next one takes its place, and an item counts once you've
+  opened your bank. With Quest Helper on, its own steps open as you start a quest. Each character keeps its own path.
 - **Your whole bank**, laid out on the website, becomes a few tag tabs in the same way, such as "most used", "gear" and
   "supplies", and opens on the first. Sending it again replaces those tabs only. Tag tabs never move anything in your real bank.
 
@@ -174,7 +178,7 @@ Nib Tracker account by the plugin key. Revoke the key on the Account page at any
 Plain data only: what the panel shows (your goals, daily tasks, farm run order and bingo boards), which of the
 sources above the server wants, a short notice when there's one (picked from a fixed list in the plugin), and a list of
 your own game values and storage to report as they change (under the switches above), and, if you turn it on, the last
-place, gear setup and bank layout you sent from the website (names with map coordinates or item ids). Game messages are only read with
+place, gear setup, bank layout and path you sent from the website (names with map coordinates or item ids). Game messages are only read with
 the patterns built into the plugin. The plugin never downloads or runs code. Clicking a goal opens a page in your web browser (Nib Tracker or the OSRS Wiki); nothing opens on its own.
 
 This plugin submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers.

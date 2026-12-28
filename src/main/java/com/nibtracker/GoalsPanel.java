@@ -252,6 +252,8 @@ class GoalsPanel extends PluginPanel
 	private SiteSends.Shown sent;
 	/* What clicking does with what was sent (see onSends). */
 	Runnable clearRoute, openSetup, openBank;
+	/* And with the path to a goal: its step's way there and guide, and letting go of it. */
+	Runnable showStep, openStep, clearPath;
 	/* Looks for what was just sent. */
 	private Runnable checkSends;
 	private Consumer<PatchGroups.Group> startRun;
@@ -457,6 +459,13 @@ class GoalsPanel extends PluginPanel
 		this.clearRoute = clearRoute;
 		this.openSetup = openSetup;
 		this.openBank = openBank;
+	}
+
+	void onPath(Runnable showStep, Runnable openStep, Runnable clearPath)
+	{
+		this.showStep = showStep;
+		this.openStep = openStep;
+		this.clearPath = clearPath;
 	}
 
 	/** What the player sent from the website and how far along it they are, or null while that's switched off. */
@@ -2192,7 +2201,7 @@ class GoalsPanel extends PluginPanel
 		c.pinId = r.id;
 		c.fav = favourites(r.category).contains(r.id);
 		c.pinned = r.pinned;
-		c.icon = l -> icon(r, l);
+		c.icon = l -> icon(r, ICON, l::setIcon);
 		c.title = r.title;
 		c.titleColour = r.done ? Look.MUTED : Look.FG;
 		c.value = r.done ? "Done" : detail.replace(" / ", "/");
@@ -2476,22 +2485,22 @@ class GoalsPanel extends PluginPanel
 	}
 
 	/** Skill icon, the item's own picture if it's a tradeable item, or a picture for the kind of goal. */
-	private void icon(Row r, JLabel label)
+	void icon(Row r, int size, Consumer<Icon> set)
 	{
 		if (PICTURES.containsKey(r.category))
 		{
-			label.setIcon(icons.computeIfAbsent(r.category, k -> new ImageIcon(fitTo(PICTURES.get(k), ICON))));
+			set.accept(icons.computeIfAbsent(r.category + ":" + size, k -> new ImageIcon(fitTo(PICTURES.get(r.category), size))));
 			return;
 		}
 		if (r.skill != null)
 		{
-			label.setIcon(skillIcon(r.skill, ICON));
+			set.accept(skillIcon(r.skill, size));
 			return;
 		}
 		int id = r.itemId > 0 ? r.itemId : r.item == null ? r.fallbackItem : itemNamed(r.item, r.fallbackItem);
 		if (id > 0)
 		{
-			itemIcon(id, ICON, label::setIcon);
+			itemIcon(id, size, set);
 		}
 	}
 
