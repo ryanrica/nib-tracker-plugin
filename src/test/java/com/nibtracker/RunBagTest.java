@@ -16,8 +16,8 @@ import org.junit.Test;
 /** What a farm run takes along: with the player, in the bank or in the seed vault. */
 public class RunBagTest
 {
-	private static final int SPADE = 1, SAPLING = 2, SEED = 3, PENDANT = 4, WORN_PENDANT = 5, COINS = 6;
-	private static final Map<Integer, String> NAMES = Map.of(SPADE, "Spade", SAPLING, "Mahogany sapling", SEED, "Ranarr seed", PENDANT, "Digsite pendant (5)", COINS, "Coins");
+	private static final int SPADE = 1, SAPLING = 2, SEED = 3, PENDANT = 4, WORN_PENDANT = 5, COINS = 6, AXE = 7;
+	private static final Map<Integer, String> NAMES = Map.of(SPADE, "Spade", SAPLING, "Mahogany sapling", SEED, "Ranarr seed", PENDANT, "Digsite pendant (5)", COINS, "Coins", AXE, "Rune axe");
 
 	private final Map<Integer, Map<Integer, Long>> containers = new HashMap<>();
 	private RunBag bag;
@@ -90,5 +90,15 @@ public class RunBagTest
 		assertEquals("With you", bag(true, 2));
 		has(InventoryID.INV, SAPLING, 0);
 		assertEquals("With you", bag(true, 2));
+	}
+
+	@Test
+	public void anAxeDoesForTheCoins()
+	{
+		bag = new RunBag(Collections.singletonMap(4, COINS), NAMES::get, Collections::singletonList);
+		has(InventoryID.BANK, COINS, 5000);
+		assertEquals("Bank", bag(false, 0));
+		has(InventoryID.INV, AXE, 1);
+		assertEquals("With you", bag(false, 0));
 	}
 }

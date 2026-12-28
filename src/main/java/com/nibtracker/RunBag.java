@@ -9,6 +9,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.function.IntFunction;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.EqualsAndHashCode;
 import lombok.RequiredArgsConstructor;
 import net.runelite.api.gameval.InventoryID;
@@ -68,6 +69,7 @@ class RunBag
 
 	/* The bank tab's rows from here on are for a later part of the run, after another visit to the bank. */
 	private static final int LATER = 64;
+	private static final String COINS = "Coins";
 	private static final String PLANTED = "(?i).*(seed|sapling|spore|frag)";
 	/* Kept by the tool leprechaun beside the patches, where RuneLite can't see them. */
 	private static final List<String> TOOLS = Arrays.asList("Spade", "Rake", "Seed dibber", "Secateurs", "Magic secateurs", "Compost", "Supercompost", "Ultracompost");
@@ -75,12 +77,14 @@ class RunBag
 	private final List<Need> needs = new ArrayList<>();
 	/* An item and the others that do for it: its charges and doses. */
 	private final IntFunction<Collection<Integer>> versions;
+	private final IntFunction<String> name;
 	private List<Row> rows = Collections.emptyList();
 
 	/** {@code cells} is the run's bank tab: a square each for what doesn't stack. */
 	RunBag(Map<Integer, Integer> cells, IntFunction<String> name, IntFunction<Collection<Integer>> versions)
 	{
 		this.versions = versions;
+		this.name = name;
 		cells.forEach((cell, item) -> {
 			if (cell < LATER)
 			{
@@ -103,11 +107,18 @@ class RunBag
 	void look(Map<Integer, Map<Integer, Long>> containers, boolean begun, boolean guild)
 	{
 		rows = needs.stream().map(n -> {
-			long held = in(containers, InventoryID.INV, n) + in(containers, InventoryID.WORN, n);
+			long held = in(containers, InventoryID.INV, n) + in(containers, InventoryID.WORN, n) + (n.name.equals(COINS) && axe(containers) ? 1 : 0);
 			n.got = begun ? n.got + (int) Math.max(0, held - n.held) : (int) held;
 			n.held = (int) held;
 			return new Row(n.item, n.name, n.count, where(n, containers, guild));
 		}).collect(Collectors.toList());
+	}
+
+	/* Whether they have an axe with them, which clears a grown tree as the gardener does for coins. */
+	private boolean axe(Map<Integer, Map<Integer, Long>> containers)
+	{
+		return Stream.of(InventoryID.INV, InventoryID.WORN).flatMap(c -> containers.getOrDefault(c, Collections.emptyMap()).entrySet().stream())
+			.anyMatch(e -> e.getValue() > 0 && name.apply(e.getKey()).endsWith(" axe"));
 	}
 
 	private Where where(Need n, Map<Integer, Map<Integer, Long>> containers, boolean guild)
