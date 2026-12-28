@@ -586,7 +586,7 @@ class GoalTracker
 			{
 				continue;
 			}
-			rows.add(row(g, r, planner));
+			rows.add(row(g, r, link(g, planner)));
 		}
 		GoalsPanel.Row task = slayerTaskRow();
 		if (task != null)
@@ -1534,7 +1534,7 @@ class GoalTracker
 	}
 
 	/** A goal as the panel shows it: its section and icon come from its type and parameters. */
-	private static GoalsPanel.Row row(GoalProgress.Goal g, GoalProgress.Result r, String planner)
+	static GoalsPanel.Row row(GoalProgress.Goal g, GoalProgress.Result r, String link)
 	{
 		String category = GoalProgress.category(g.type);
 		Skill skill = null;
@@ -1553,7 +1553,7 @@ class GoalTracker
 				break;
 		}
 		GoalsPanel.Row row = new GoalsPanel.Row(g.id, category, g.title, r.detail, r.hint, r.progress, r.done, g.points, skill,
-			item == null || item.isEmpty() ? null : item, GoalsPanel.fallbackItem(category), link(g, planner));
+			item == null || item.isEmpty() ? null : item, GoalsPanel.fallbackItem(category), link);
 		row.itemId = "kc".equals(g.type) ? BossIcon.item(g.str("boss")) : item == null ? 0 : g.itemId();
 		row.parent = g.parent;
 		row.serverDone = g.done;
@@ -1641,7 +1641,15 @@ class GoalTracker
 			}
 		}
 		questsDirty = false;
-		if (items && namesDirty)
+		if (items)
+		{
+			countItems();
+		}
+	}
+
+	private void countItems()
+	{
+		if (namesDirty)
 		{
 			boolean bank = containers.containsKey(InventoryID.BANK);
 			quiet |= bank != facts.bankSeen;
@@ -1654,6 +1662,30 @@ class GoalTracker
 			names(containers.get(InventoryID.WORN), facts.carried);
 			namesDirty = false;
 		}
+	}
+
+	/** Client thread. How something that isn't one of the player's goals stands, such as a step on the way to one. */
+	GoalsPanel.Row look(GoalProgress.Goal g)
+	{
+		boolean done = false;
+		String guide = link(g, null);
+		switch (g.type)
+		{
+			case "quest":
+				readQuest(g.str("quest"));
+				break;
+			case "skill_level":
+				guide = NibTrackerApi.SITE + "/#skills/" + encode(g.str("skill").toLowerCase(Locale.ROOT));
+				break;
+			case "item_owned":
+				countItems();
+				guide = g.str("boss").isEmpty() ? wiki(g.str("item")) : NibTrackerApi.SITE + "/#battle/" + encode(g.str("boss"));
+				break;
+			case "diary_tier":
+				done = ProgressTracker.diaryDone(client, g.str("region"), g.str("tier"));
+				break;
+		}
+		return row(g, done ? new GoalProgress.Result(1, "", "", true) : GoalProgress.compute(g, facts), guide);
 	}
 
 	private void readQuest(String name)

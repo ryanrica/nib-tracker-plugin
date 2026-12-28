@@ -461,6 +461,12 @@ class SentRoute
 		return System.currentTimeMillis();
 	}
 
+	/** Asks another plugin for something; it takes no notice if it isn't there. */
+	void tell(String plugin, String what, Map<String, Object> data)
+	{
+		eventBus.post(new PluginMessage(plugin, what, data));
+	}
+
 	boolean on(String plugin)
 	{
 		return pluginManager.getPlugins().stream().anyMatch(p -> plugin.equals(p.getName()) && pluginManager.isPluginEnabled(p));

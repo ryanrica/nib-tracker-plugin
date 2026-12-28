@@ -1,8 +1,10 @@
 package com.nibtracker;
 
+import com.google.common.collect.ImmutableMap;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -24,12 +26,14 @@ import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.events.FocusChanged;
 import net.runelite.client.callback.ClientThread;
+import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
+import net.runelite.client.util.LinkBrowser;
 import net.runelite.client.util.Text;
 
 /**
  * What the player pressed "Send to RuneLite" on in Nib Tracker: a place to travel to, a farm run, a gear setup for
- * the bank or a whole bank laid out in tabs. Off unless the player turns it on. The website says that something is waiting in
+ * the bank, a whole bank laid out in tabs or the path to a goal. Off unless the player turns it on. The website says that something is waiting in
  * the replies the plugin gets anyway; only then, or when the player comes back to RuneLite, logs in or presses Check now, does
  * it ask, never on a timer. It sends the plugin key, who is playing and the ids it already has. Client thread, apart from where
  * noted.
@@ -45,7 +49,10 @@ class SiteSends
 	private static final long QUIET_MS = 75_000;
 	/* Client ticks (20 ms) without a mouse move or key that count as having been away: five seconds. */
 	private static final int AWAY = 250;
-	private static final String ROUTE = "route", SETUP = "setup", BANK = "bank", RUN = "run";
+	private static final String ROUTE = "route", SETUP = "setup", BANK = "bank", RUN = "run", PATH = "path";
+	/* How often, in game ticks, the path's step is looked at: one quest, level or item. */
+	private static final int LOOK_EVERY = 5;
+	private static final String QUEST_HELPER = "Quest Helper", NOT_ENOUGH_RUNES = "Not Enough Runes";
 	private static final int MAX_NAME = 80;
 	private static final int MAX_TAB = 40;
 	private static final int MAX_STEP = 160;
@@ -63,7 +70,7 @@ class SiteSends
 	private static final String GET_PLANNER = " to walk, add Shortest Path or Reimagined World Map from the Plugin Hub.";
 	private static final String GET_TABS = ". Turn on RuneLite's Bank Tags plugin to see ";
 
-	/** One thing sent, checked: a route has a place, a setup has its cells (bank cell to item id), a bank has its tabs, a run its stops. */
+	/** One thing sent, checked: a route has a place, a setup has its cells (bank cell to item id), a bank has its tabs, a run its stops, a path its steps. */
 	@RequiredArgsConstructor
 	static final class Send
 	{
@@ -83,6 +90,9 @@ class SiteSends
 		SentRun run;
 		/* The run has every stop saved for it, also those with nothing to do now. */
 		boolean whole;
+		SentPath path;
+		/* As it came, to keep over a restart. */
+		String from;
 	}
 
 	/** What the panel shows: the names of what's held (null when none) and a note about the last check. */
@@ -101,6 +111,8 @@ class SiteSends
 		final List<RunBag.Row> bag;
 		/* Whether what the website sends is on; a run can be started without it. */
 		boolean on = true;
+		/* The path to a goal, or null with none. */
+		SentPath.View path;
 	}
 
 	private final NibTrackerApi api;
@@ -112,10 +124,15 @@ class SiteSends
 	@Inject
 	private ClientThread clientThread;
 
+	@Inject
+	private ConfigManager configManager;
+
 	/* The character playing, as the plugin names it to the website, or null. */
 	private Supplier<JsonObject> who = () -> null;
 	private Consumer<String> say = msg -> { };
 	private Consumer<Shown> panel = shown -> { };
+	/* How a path's step stands. */
+	private Function<GoalProgress.Goal, GoalsPanel.Row> look;
 
 	/* The key this was switched on with, or null while it's off: a change starts it afresh. */
 	private String onWith;
@@ -133,13 +150,17 @@ class SiteSends
 	private String routeName;
 	/* The farm run being shown, in place of a route. */
 	private SentRun run;
+	private SentPath path;
+	private String pathFrom;
 	private String setupName;
 	private String bankName;
 	private String note = "";
-	/* As the panel last showed it. */
+	/* As the panel last showed them. */
 	private RouteProgress progress;
 	private List<SentRun.Row> stops = Collections.emptyList();
 	private List<RunBag.Row> bag = Collections.emptyList();
+	private String pathShown;
+	private int ticks;
 
 	/** {@code panel} gets what to show, or null for nothing with the switch off. */
 	void start(Supplier<JsonObject> who, Consumer<String> say, Consumer<Shown> panel)
@@ -156,6 +177,12 @@ class SiteSends
 		setup.start();
 		haveTabs();
 		show();
+	}
+
+	/** What a path asks to see how its steps stand. */
+	void looks(Function<GoalProgress.Goal, GoalsPanel.Row> look)
+	{
+		this.look = look;
 	}
 
 	void stop()
@@ -176,6 +203,7 @@ class SiteSends
 		{
 			have.put(BANK, config.sentBank());
 		}
+		havePath();
 	}
 
 	/** One of the plugin's settings changed. */
@@ -190,6 +218,7 @@ class SiteSends
 		haveTabs();
 		onWith = key;
 		show();
+		follow();
 		ask(true);
 	}
 
@@ -228,8 +257,9 @@ class SiteSends
 		{
 			setupName = null;
 			bankName = null;
-			show();
 		}
+		havePath();
+		show();
 		ask(false);
 	}
 
@@ -261,6 +291,10 @@ class SiteSends
 		if (routeName != null && !(Objects.equals(route.progress(), progress) && route.stops().equals(stops) && route.bag().equals(bag)))
 		{
 			show();
+		}
+		if (++ticks % LOOK_EVERY == 0)
+		{
+			follow();
 		}
 	}
 
@@ -339,6 +373,151 @@ class SiteSends
 		endRun();
 		route.clear();
 		routeName = null;
+		show();
+	}
+
+	/** The path this character was on, a step at a time: it's saved with the step they were on. */
+	private void havePath()
+	{
+		path = null;
+		have.remove(PATH);
+		String[] saved = savedPath() == null ? new String[0] : savedPath().split(" ", 2);
+		if (saved.length == 2)
+		{
+			Send s = read(new JsonParser().parse(saved[1]).getAsJsonObject());
+			if (s != null)
+			{
+				have.put(PATH, s.id);
+				keepPath(s, Integer.parseInt(saved[0]));
+			}
+		}
+	}
+
+	private void keepPath(Send s, int at)
+	{
+		path = s.path;
+		path.at = at;
+		pathFrom = s.from;
+		if (path.over())
+		{
+			path = null;
+		}
+	}
+
+	String savedPath()
+	{
+		return configManager.getRSProfileConfiguration(NibTrackerConfig.GROUP, PATH);
+	}
+
+	void savePath(String saved)
+	{
+		configManager.setRSProfileConfiguration(NibTrackerConfig.GROUP, PATH, saved);
+	}
+
+	/** A step of the path that's done gives way to the next. */
+	void follow()
+	{
+		if (path == null || onWith == null)
+		{
+			return;
+		}
+		boolean going = onPath();
+		String done = path.step().title;
+		if (path.look(look))
+		{
+			savePath(path.at + " " + pathFrom);
+			say.accept(done + " done. " + (path.over() ? "That was the last step to " + path.name
+				: "Step " + (path.at + 1) + " of " + path.steps.size() + ": " + path.step().title) + ".");
+			if (path.over())
+			{
+				path = null;
+			}
+			if (going)
+			{
+				clearRoute();
+			}
+			startStep();
+		}
+		if (onPath() && path.place() == null)
+		{
+			clearRoute(); // the quest is started: its own steps lead from here
+		}
+		if (!Objects.equals(pathShown, String.valueOf(pathView())))
+		{
+			show();
+		}
+	}
+
+	private boolean onPath()
+	{
+		return path != null && path.step().title.equals(routeName);
+	}
+
+	private SentPath.View pathView()
+	{
+		return path == null ? null : path.view(route.on(QUEST_HELPER), onPath());
+	}
+
+	/* The way to the next step, unless they're on their way somewhere else. */
+	private void startStep()
+	{
+		if (routeName == null)
+		{
+			showStep();
+		}
+	}
+
+	/** Shows the way to the path's step. */
+	void showStep()
+	{
+		if (path == null || path.place() == null)
+		{
+			return;
+		}
+		endRun();
+		routeName = path.step().title;
+		route.show(routeName, path.place(), Collections.emptyList(), RouteClick.End.NONE);
+		show();
+	}
+
+	/**
+	 * Opens the step's guide: an item in Not Enough Runes when that's on, and otherwise a page. Quest Helper is asked for a
+	 * quest too, with the message in its pull request 2756; until it has that, it takes no notice.
+	 */
+	void openStep()
+	{
+		if (path == null)
+		{
+			return;
+		}
+		GoalProgress.Goal step = path.step();
+		if ("quest".equals(step.type))
+		{
+			route.tell("questhelper", "start", ImmutableMap.of("quest", step.str("quest"), "source", "Nib Tracker"));
+		}
+		if (step.itemId() > 0 && step.str("boss").isEmpty() && route.on(NOT_ENOUGH_RUNES))
+		{
+			route.tell("notenoughrunes", "displayItemById", ImmutableMap.of("itemId", step.itemId()));
+		}
+		else if (path.link() != null)
+		{
+			LinkBrowser.browse(path.link());
+		}
+	}
+
+	void clearPath()
+	{
+		if (path == null)
+		{
+			return;
+		}
+		savePath(path.steps.size() + " " + pathFrom);
+		boolean going = onPath();
+		path = null;
+		if (going)
+		{
+			clearRoute();
+		}
 		show();
 	}
 
@@ -443,6 +622,23 @@ class SiteSends
 				bankName = setup.bankTabs() == 1 ? "1 tag tab" : setup.bankTabs() + " tag tabs";
 				say.accept("your bank is laid out in " + bankName + (shown ? "." : GET_TABS + "them."));
 				break;
+			case PATH:
+				if (onPath())
+				{
+					clearRoute();
+				}
+				keepPath(s, 0);
+				path.look(look);
+				savePath(path.at + " " + pathFrom);
+				if (path.over())
+				{
+					say.accept(path.name + " is done already.");
+					path = null;
+					break;
+				}
+				say.accept(path.name + ", step " + (path.at + 1) + " of " + path.steps.size() + ": " + path.step().title + ".");
+				startStep();
+				break;
 		}
 	}
 
@@ -474,6 +670,7 @@ class SiteSends
 		have.clear();
 		route.clear();
 		run = null;
+		path = null;
 		setup.clear();
 		routeName = null;
 		setupName = null;
@@ -497,6 +694,8 @@ class SiteSends
 		bag = route.bag();
 		Shown shown = new Shown(routeName, setupName, bankName, note, progress, stops, bag);
 		shown.on = onWith != null;
+		shown.path = shown.on ? pathView() : null;
+		pathShown = String.valueOf(shown.path);
 		panel.accept(shown.on || routeName != null || !note.isEmpty() ? shown : null);
 	}
 
@@ -570,6 +769,10 @@ class SiteSends
 				s.run = new SentRun(s.id, s.name, stops);
 				s.whole = d.has("all") && d.get("all").getAsBoolean();
 				return stops.isEmpty() ? null : s;
+			case PATH:
+				s.path = new SentPath(s.id, s.name, GoalProgress.parse(d.get("steps")));
+				s.from = o.toString();
+				return s.path.steps.isEmpty() ? null : s;
 			default:
 				return null;
 		}
@@ -635,7 +838,7 @@ class SiteSends
 		return s.isEmpty() ? null : s;
 	}
 
-	private static WorldPoint place(JsonObject d)
+	static WorldPoint place(JsonObject d)
 	{
 		int x = d.get("x").getAsInt(), y = d.get("y").getAsInt(), plane = d.get("p").getAsInt();
 		boolean ok = x >= 0 && x < 16384 && y >= 0 && y < 16384 && plane >= 0 && plane < 4;

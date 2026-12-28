@@ -46,6 +46,7 @@ final class HomePage
 	/* What the player has open below the first few runs, and the order things were last shown in (see settle). */
 	private boolean allRuns, allItems;
 	private String openRun = "";
+	private boolean openPath;
 	private List<String> runOrder = Collections.emptyList();
 	private List<String> goalOrder = Collections.emptyList();
 
@@ -61,18 +62,27 @@ final class HomePage
 		out.add(across(goals(layout), bingo(x)));
 		out.add(gap(2));
 
-		boolean route = sent != null && sent.route != null;
+		SentPath.View path = sent == null ? null : sent.path;
+		boolean route = sent != null && sent.route != null && (path == null || !path.on);
 		Set<String> hidden = x.list(Favourites.HIDDEN_RUNS);
 		List<PatchGroups.Group> all = x.farmOn ? x.farmRuns : Collections.emptyList();
 		List<PatchGroups.Group> runs = settle(all.stream().filter(g -> !hidden.contains(g.key)).collect(Collectors.toList()), g -> g.key, runOrder);
 		runOrder = keys(runs, g -> g.key);
-		PatchGroups.Group top = !route && !runs.isEmpty() && runs.get(0).ready > 0 ? runs.get(0) : null;
+		PatchGroups.Group top = !route && path == null && !runs.isEmpty() && runs.get(0).ready > 0 ? runs.get(0) : null;
 		long due = due(x);
 		if (route)
 		{
 			out.add(routeCard(sent));
 			toBring(out, sent.bag);
 			stops(out, sent.stops);
+			if (path != null)
+			{
+				out.add(pathRow(path));
+			}
+		}
+		else if (path != null)
+		{
+			out.add(pathCard(path));
 		}
 		else if (top == null && due > 0)
 		{
@@ -241,45 +251,18 @@ final class HomePage
 	/** Where the player is on the way: the place, the step to do now, and how far along they are. */
 	private JComponent routeCard(SiteSends.Shown sent)
 	{
-		RouteProgress at = sent.progress;
-		boolean run = at != null && at.run != null;
-		String place = at == null ? sent.route : at.place, step = at == null ? "" : at.step;
-		String label = run ? at.run : "Route on";
-		String count = at == null || at.total == 0 ? "" : run ? at.done + " of " + at.total : "Step " + Math.min(at.total, at.done + 1) + " of " + at.total;
+		RouteProgress at = sent.progress == null ? new RouteProgress(null, sent.route, "", 0, 0) : sent.progress;
+		boolean run = at.run != null;
 		JPanel card = bright();
-		Press head = new Press(at == null || at.total == 0 ? 74 : 90, Look.RADIUS, null)
-		{
-			@Override
-			void draw(Graphics2D g, int w, int h)
-			{
-				if (picture != null)
-				{
-					picture.paintIcon(this, g, 10 + (PICTURE - picture.getIconWidth()) / 2, 12 + (PICTURE - picture.getIconHeight()) / 2);
-				}
-				double right = w - 10 - Look.width(Look.SMALL, count);
-				Look.text(g, Look.SMALL, Look.FLAME, Look.cut(Look.SMALL, label, right - 58 - 6), 58, 20);
-				Look.text(g, Look.SMALL, Look.FG_2, count, right, 20);
-				Look.text(g, Look.FIGURE, Look.FG, Look.cut(Look.FIGURE, place, w - 68), 58, 39);
-				int y = 55;
-				for (String line : Look.wrap(Look.SMALL, step, w - 68, 2))
-				{
-					Look.text(g, Look.SMALL, Look.FG_2, line, 58, y);
-					y += 14;
-				}
-				if (at != null && at.total > 0)
-				{
-					Look.pieces(g, 10, 79, w - 20, 4, 4, Look.LEFT, at);
-				}
-			}
-		};
-		head.setToolTipText(step.isEmpty() ? null : GoalsPanel.tip(place, step));
+		Press head = brightHead(run ? at.run : "Route on", at.total == 0 ? "" : run ? at.done + " of " + at.total
+			: "Step " + Math.min(at.total, at.done + 1) + " of " + at.total, at, null, null);
 		if (run)
 		{
 			head.picture(panel.farmingIcon(PICTURE));
 		}
 		else
 		{
-			panel.placeIcon(place, PICTURE, head::picture);
+			panel.placeIcon(at.place, PICTURE, head::picture);
 		}
 		card.add(head);
 		Press clear = Press.button("Clear", panel.clearRoute);
@@ -368,6 +351,98 @@ final class HomePage
 		of.forEach(lines::add);
 		tile.add(lines);
 		return tile;
+	}
+
+	/** The path to a goal: the step they're on. Its steps open under it. */
+	private JComponent pathCard(SentPath.View path)
+	{
+		JPanel card = bright();
+		Press head = brightHead(path.name, path.at + 1 + " of " + path.steps.size(),
+			new RouteProgress(path.name, path.now.title, path.says, path.at, path.steps.size()), openPath ? Look.Mark.OPEN : Look.Mark.NEXT, () -> {
+				openPath = !openPath;
+				panel.redraw();
+			});
+		panel.icon(path.now, PICTURE, head::picture);
+		card.add(head);
+		Press way = path.on ? Press.button("Hide the way", panel.clearRoute) : path.way ? Press.main("Show the way", panel.showStep) : null;
+		Press guide = way != null ? Press.button("Guide", panel.openStep) : Press.main("Guide", panel.openStep);
+		guide.setToolTipText("How to do this step");
+		Press clear = Press.button("Clear", panel.clearPath);
+		clear.setToolTipText("Stop following this path");
+		card.add(padded(beside(way == null ? guide : beside(way, guide, 44), clear, 42)));
+		if (openPath)
+		{
+			card.add(steps(path));
+		}
+		return card;
+	}
+
+	private JComponent steps(SentPath.View path)
+	{
+		return new Press(8 + path.steps.size() * 18, 0, null)
+		{
+			@Override
+			void draw(Graphics2D g, int w, int h)
+			{
+				for (int i = 0; i < path.steps.size(); i++)
+				{
+					int y = 22 + i * 18;
+					if (i < path.at)
+					{
+						Look.mark(g, Look.Mark.DONE, 12, y - 9, Look.GOOD);
+					}
+					Look.text(g, Look.SMALL, i < path.at ? Look.MUTED : i == path.at ? Look.FLAME : Look.FG_2,
+						Look.cut(Look.SMALL, path.steps.get(i), w - 38), 28, y);
+				}
+			}
+		};
+	}
+
+	/** The path while they're on their way somewhere else. */
+	private JComponent pathRow(SentPath.View path)
+	{
+		GoalsPanel.Card c = card(0, 20, path.now.title, "Step " + (path.at + 1) + " of " + path.steps.size() + ", " + path.name, panel.openStep);
+		c.icon = l -> panel.icon(path.now, 20, l::setIcon);
+		c.tooltip = GoalsPanel.tip(path.now.title, path.says);
+		c.menu = new JPopupMenu();
+		c.menu.add(GoalsPanel.item("Stop following this path", panel.clearPath));
+		return panel.card(c);
+	}
+
+	/** The top of a bright card: what it's for and how far along, where they are now, and what to do there. */
+	private static Press brightHead(String label, String count, RouteProgress at, Look.Mark chevron, Runnable open)
+	{
+		Press head = new Press(at.total == 0 ? 74 : 90, Look.RADIUS, open)
+		{
+			@Override
+			void draw(Graphics2D g, int w, int h)
+			{
+				if (picture != null)
+				{
+					picture.paintIcon(this, g, 10 + (PICTURE - picture.getIconWidth()) / 2, 12 + (PICTURE - picture.getIconHeight()) / 2);
+				}
+				double right = w - 10 - Look.width(Look.SMALL, count);
+				Look.text(g, Look.SMALL, Look.FLAME, Look.cut(Look.SMALL, label, right - 58 - 6), 58, 20);
+				Look.text(g, Look.SMALL, Look.FG_2, count, right, 20);
+				Look.text(g, Look.FIGURE, Look.FG, Look.cut(Look.FIGURE, at.place, w - (chevron == null ? 68 : 84)), 58, 39);
+				if (chevron != null)
+				{
+					Look.mark(g, chevron, w - 20, 28, Look.FG_2);
+				}
+				int y = 55;
+				for (String line : Look.wrap(Look.SMALL, at.step, w - 68, 2))
+				{
+					Look.text(g, Look.SMALL, Look.FG_2, line, 58, y);
+					y += 14;
+				}
+				if (at.total > 0)
+				{
+					Look.pieces(g, 10, 79, w - 20, 4, 4, Look.LEFT, at);
+				}
+			}
+		};
+		head.setToolTipText(at.step.isEmpty() ? null : GoalsPanel.tip(at.place, at.step));
+		return head;
 	}
 
 	private JComponent runCard(PatchGroups.Group g, GoalsPanel.Extras x)
