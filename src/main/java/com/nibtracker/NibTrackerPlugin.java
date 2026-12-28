@@ -961,6 +961,8 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 				return "diaries";
 			case "slayer_task_done":
 				return "slayer";
+			case "item_charges":
+				return "bank";
 			default:
 				return "kc";
 		}
@@ -981,6 +983,8 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 				return config.sendTasks();
 			case "slayer_task_done":
 				return config.sendSlayer();
+			case "item_charges":
+				return config.sendBank();
 			default:
 				return config.sendKc();
 		}

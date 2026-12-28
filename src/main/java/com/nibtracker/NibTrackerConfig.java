@@ -254,7 +254,7 @@ public interface NibTrackerConfig extends Config
 		return true;
 	}
 
-	@ConfigItem(keyName = "sendBank", name = "Bank and gear", description = "Bank (with its tabs), seed vault, potion storage, worn equipment, inventory and other storage of yours Nib Tracker asks for, when they change", section = sources, position = 19)
+	@ConfigItem(keyName = "sendBank", name = "Bank and gear", description = "Bank (with its tabs), seed vault, potion storage, worn equipment, inventory and other storage of yours Nib Tracker asks for, when they change, and a tome's charges when you check it", section = sources, position = 19)
 	default boolean sendBank()
 	{
 		return true;

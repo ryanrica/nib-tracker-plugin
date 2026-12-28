@@ -48,6 +48,11 @@ final class ChatParser
 			+ "(?: duration| time)?: " + TIME + "\\.?(?: ?\\((new personal best)\\))?(?:\\.? ?Personal best: " + TIME + ")?.*$",
 		Pattern.CASE_INSENSITIVE);
 
+	/* The same line comes from Check and from adding pages. A tome isn't named, but its pages are. */
+	private static final Pattern TOME = Pattern.compile(
+		"^Your tome has been charged with (Burnt|Searing|Soaked|Soiled) Pages\\. It currently holds ([0-9,]+|one) charges?\\.$",
+		Pattern.CASE_INSENSITIVE);
+
 	private ChatParser()
 	{
 	}
@@ -167,6 +172,17 @@ final class ChatParser
 				d.addProperty("pbSeconds", seconds(m.group(4)));
 			}
 			return new Parsed("boss_time", d);
+		}
+
+		m = TOME.matcher(msg);
+		if (m.matches())
+		{
+			JsonObject d = new JsonObject();
+			String page = m.group(1).toLowerCase();
+			d.addProperty("item", "soaked".equals(page) ? "Tome of Water" : "soiled".equals(page) ? "Tome of Earth" : "Tome of Fire");
+			d.addProperty("page", page);
+			d.addProperty("charges", "one".equalsIgnoreCase(m.group(2)) ? 1 : Integer.parseInt(m.group(2).replace(",", "")));
+			return new Parsed("item_charges", d);
 		}
 
 		return null;

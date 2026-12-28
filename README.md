@@ -149,7 +149,8 @@ Only your own character's data, and only while **Sync to Nib Tracker** is on. Ea
 - **Play sessions and deaths**: when you log in and out, and the area you die in
 - **Slayer**: your task, its progress, points and streak
 - **Bank and gear**: bank (with its tabs), seed vault, potion storage, worn equipment, inventory, and other storage of
-  yours that Nib Tracker asks for (looting bag, seed box, tackle box, huntsman's kit, group storage, boat cargo holds), when they change
+  yours that Nib Tracker asks for (looting bag, seed box, tackle box, huntsman's kit, group storage, boat cargo holds), when they change,
+  and how many charges a tome holds when you check or charge it
 - **Grand Exchange**: offers placed, filled, cancelled and collected
 - **Farming timers**: patches and bird houses, as RuneLite's Time Tracking plugin records them
 - **Bingo screenshots** (off unless you turn it on): when you get an item that's on one of your groups' live bingo drop
