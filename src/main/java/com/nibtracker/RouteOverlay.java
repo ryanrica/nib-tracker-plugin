@@ -100,7 +100,7 @@ class RouteOverlay extends Overlay
 	{
 		boolean run = at.run != null;
 		offerNext(run);
-		shown = new Shown(at.place, run ? Math.min(at.done + 1, at.total) + " of " + at.total : left, lines, after, at,
+		shown = new Shown(at.place, run ? at.done + " of " + at.total : left, lines, after, at,
 			icon(at.place, run ? ItemID.UNIDENTIFIED_RANARR : 0));
 	}
 

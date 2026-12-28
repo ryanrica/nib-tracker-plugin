@@ -161,6 +161,12 @@ public class SiteSendsTest
 		}
 
 		@Override
+		void bring(Map<Integer, Integer> cells)
+		{
+			did.add("bring " + cells);
+		}
+
+		@Override
 		void clear()
 		{
 			did.add("clear route");
@@ -177,6 +183,12 @@ public class SiteSendsTest
 		{
 			did.add("setup " + name + " " + icon + " " + cells);
 			return bankTags;
+		}
+
+		@Override
+		Map<Integer, Integer> cells(String name)
+		{
+			return Collections.singletonMap(4, name.length());
 		}
 
 		@Override
@@ -451,7 +463,7 @@ public class SiteSendsTest
 		sends.nextStop();
 		assertEquals("n1:20", keptRun);
 		restart();
-		assertEquals("run Herb run at Ardougne", did.get(did.size() - 2));
+		assertEquals("run Herb run at Ardougne", did.get(did.size() - 3));
 		next = "Herb run done.";
 		sends.nextStop();
 		assertEquals("n1:22", keptRun);
@@ -461,6 +473,18 @@ public class SiteSendsTest
 		answer = reply(RUN);
 		restart();
 		assertTrue(did.subList(before, did.size()).toString(), did.stream().skip(before).noneMatch(s -> s.startsWith("run")));
+	}
+
+	@Test
+	public void aRunTakesWhatToBringFromItsBankTab()
+	{
+		answer = reply(RUN);
+		focus(true);
+		assertTrue(did.toString(), did.contains("bring {4=8}"));
+		did.clear();
+		answer = reply(ROUTE);
+		restart();
+		assertTrue(did.toString(), did.stream().noneMatch(s -> s.startsWith("bring")));
 	}
 
 	@Test

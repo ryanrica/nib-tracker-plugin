@@ -96,6 +96,9 @@ class SiteSends
 		final String note;
 		/* How far along the route or the run they are, or null with neither. */
 		final RouteProgress progress;
+		/* A farm run's stops, and what to bring on it. */
+		final List<SentRun.Row> stops;
+		final List<RunBag.Row> bag;
 		/* Whether what the website sends is on; a run can be started without it. */
 		boolean on = true;
 	}
@@ -135,6 +138,8 @@ class SiteSends
 	private String note = "";
 	/* As the panel last showed it. */
 	private RouteProgress progress;
+	private List<SentRun.Row> stops = Collections.emptyList();
+	private List<RunBag.Row> bag = Collections.emptyList();
 
 	/** {@code panel} gets what to show, or null for nothing with the switch off. */
 	void start(Supplier<JsonObject> who, Consumer<String> say, Consumer<Shown> panel)
@@ -253,7 +258,7 @@ class SiteSends
 			routeOver();
 		}
 		keepRun();
-		if (routeName != null && !Objects.equals(route.progress(), progress))
+		if (routeName != null && !(Objects.equals(route.progress(), progress) && route.stops().equals(stops) && route.bag().equals(bag)))
 		{
 			show();
 		}
@@ -401,6 +406,10 @@ class SiteSends
 			List<Send> sends = parse(reply);
 			note = sends.isEmpty() && pressed ? "Nothing new" : "";
 			sends.forEach(this::take);
+			if (run != null && !sends.isEmpty())
+			{
+				route.bring(setup.cells(run.name));
+			}
 		}
 		show();
 	}
@@ -484,7 +493,9 @@ class SiteSends
 	private void show()
 	{
 		progress = routeName == null ? null : route.progress();
-		Shown shown = new Shown(routeName, setupName, bankName, note, progress);
+		stops = route.stops();
+		bag = route.bag();
+		Shown shown = new Shown(routeName, setupName, bankName, note, progress, stops, bag);
 		shown.on = onWith != null;
 		panel.accept(shown.on || routeName != null || !note.isEmpty() ? shown : null);
 	}
@@ -555,7 +566,7 @@ class SiteSends
 				s.tabs = all(d.getAsJsonArray("tabs"), MAX_BANK_TABS, SiteSends::tab);
 				return s.tabs.isEmpty() ? null : s;
 			case RUN:
-				List<SentRun.Stop> stops = all(d.getAsJsonArray("stops"), MAX_STOPS, SiteSends::stop);
+				List<SentRun.Stop> stops = SentRun.split(all(d.getAsJsonArray("stops"), MAX_STOPS, SiteSends::stop));
 				s.run = new SentRun(s.id, s.name, stops);
 				s.whole = d.has("all") && d.get("all").getAsBoolean();
 				return stops.isEmpty() ? null : s;

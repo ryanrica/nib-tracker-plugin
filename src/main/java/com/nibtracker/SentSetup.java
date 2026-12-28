@@ -303,6 +303,22 @@ class SentSetup
 		return tag;
 	}
 
+	/** The items of the tab a setup of that name was saved as, by their square; none when it isn't there. */
+	Map<Integer, Integer> cells(String name)
+	{
+		Map<Integer, Integer> cells = new LinkedHashMap<>();
+		String tab = tabName(name);
+		Layout layout = mine().stream().filter(t -> t.equals(tab) || t.equals(tab + OURS)).findFirst().map(layoutManager::loadLayout).orElse(null);
+		for (int i = 0; layout != null && i < layout.getLayout().length; i++)
+		{
+			if (layout.getItemAtPos(i) > 0)
+			{
+				cells.put(i, layout.getItemAtPos(i));
+			}
+		}
+		return cells;
+	}
+
 	/** How many tabs the last whole bank has that the player still keeps. */
 	int bankTabs()
 	{

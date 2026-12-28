@@ -2770,7 +2770,7 @@ class GoalsPanel extends PluginPanel
 	 * wraps again to the width the panel really gives it, which is what keeps rows inside the panel whatever its width
 	 * in the client. Past maxLines (0: no limit) the last line ends with "…", the row's tooltip having it all.
 	 */
-	private static final class Wrap extends JComponent
+	static final class Wrap extends JComponent
 	{
 		private static final Dimension NARROW = new Dimension(1, 1);
 		private final String text;

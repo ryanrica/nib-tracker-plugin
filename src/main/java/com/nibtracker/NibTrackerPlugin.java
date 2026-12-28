@@ -237,7 +237,7 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 		overlayManager.add(goalOverlay);
 		routeOverlay.onClear(() -> clientThread.invoke(sends::clearRoute));
 		routeOverlay.onNext(() -> clientThread.invoke(sends::nextStop));
-		sentRoute.patches(goals::patches);
+		sentRoute.patches(goals::patches, goals::items);
 		overlayManager.add(routeOverlay);
 		overlayManager.add(routeClickOverlay);
 		ticker = executor.scheduleWithFixedDelay(this::tick, 2, 1, TimeUnit.SECONDS);

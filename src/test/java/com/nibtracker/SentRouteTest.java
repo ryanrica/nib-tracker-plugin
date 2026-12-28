@@ -17,6 +17,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import net.runelite.api.Client;
 import net.runelite.api.coords.WorldPoint;
+import net.runelite.api.gameval.InventoryID;
 import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.events.PluginMessage;
 import net.runelite.client.ui.overlay.worldmap.WorldMapPoint;
@@ -30,6 +31,7 @@ public class SentRouteTest
 
 	private final List<PluginMessage> posted = new ArrayList<>();
 	private final List<WorldMapPoint> pins = new ArrayList<>();
+	private final Map<Integer, Map<Integer, Long>> items = new HashMap<>();
 	private WorldPoint arrow;
 	private String box;
 	private boolean steps = true;
@@ -125,6 +127,18 @@ public class SentRouteTest
 		}
 
 		@Override
+		int farmingLevel()
+		{
+			return 45;
+		}
+
+		@Override
+		String itemName(int id)
+		{
+			return id == 10 ? "Ranarr seed" : "Item " + id;
+		}
+
+		@Override
 		boolean on(String plugin)
 		{
 			return on.contains(plugin);
@@ -160,7 +174,7 @@ public class SentRouteTest
 		WorldPoint catherby = new WorldPoint(2813, 3463, 0), ardougne = new WorldPoint(2670, 3374, 0);
 		on.clear();
 		List<Routines.Patch> farm = new ArrayList<>();
-		route.patches(() -> farm);
+		route.patches(() -> farm, () -> items);
 		assertFalse(route.show(new SentRun("a", "Herb run", Arrays.asList(stop("Catherby", catherby), stop("Ardougne", ardougne)))));
 		assertEquals("Herb run | Catherby 0 of 2 done | Teleport: Catherby tablet (now) | Run to the patch | Herb: pick, then plant ranarr | Next: Ardougne", box);
 		assertEquals("RouteProgress(run=Herb run, place=Catherby, step=Teleport: Catherby tablet, done=0, total=2)", route.progress().toString());
@@ -186,6 +200,26 @@ public class SentRouteTest
 		assertNull(arrow);
 		assertEquals(0, pins.size());
 		assertFalse(route.nextStop());
+	}
+
+	@Test
+	public void aRunGoesByTheSeedVaultForWhatIsThere()
+	{
+		on.clear();
+		route.patches(Collections::emptyList, () -> items);
+		items.put(InventoryID.BANK, Collections.singletonMap(20, 1L));
+		items.put(InventoryID.SEED_VAULT, Collections.singletonMap(10, 5L));
+		route.show(new SentRun("a", "Herb run", Collections.singletonList(stop("Catherby", new WorldPoint(2813, 3463, 0)))));
+		route.bring(Map.of(4, 10, 5, 20));
+		assertEquals("Herb run | Seed vault 0 of 1 done | Bank first: take item 20 (now) | Follow the yellow arrow, or the pin on your world map. | In the Farming Guild, take ranarr seeds | Next: Catherby", box);
+		assertEquals(new WorldPoint(1247, 3740, 0), arrow);
+		items.put(InventoryID.INV, Map.of(10, 5L, 20, 1L));
+		route.tick();
+		assertEquals("Herb run | Catherby 0 of 1 done | Teleport: Catherby tablet (now) | Run to the patch | Herb: pick, then plant ranarr | Last stop", box);
+		assertEquals("[With you, With you]", route.bag().stream().map(r -> r.where.label).collect(Collectors.toList()).toString());
+		assertTrue(route.stops().get(0).now);
+		route.clear();
+		assertTrue(route.stops().isEmpty() && route.bag().isEmpty());
 	}
 
 	@Test

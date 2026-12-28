@@ -17,6 +17,7 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.swing.Icon;
 import javax.swing.ImageIcon;
 import javax.swing.JComponent;
@@ -43,7 +44,7 @@ final class HomePage
 
 	private final GoalsPanel panel;
 	/* What the player has open below the first few runs, and the order things were last shown in (see settle). */
-	private boolean allRuns;
+	private boolean allRuns, allItems;
 	private String openRun = "";
 	private List<String> runOrder = Collections.emptyList();
 	private List<String> goalOrder = Collections.emptyList();
@@ -70,6 +71,8 @@ final class HomePage
 		if (route)
 		{
 			out.add(routeCard(sent));
+			toBring(out, sent.bag);
+			stops(out, sent.stops);
 		}
 		else if (top == null && due > 0)
 		{
@@ -290,6 +293,81 @@ final class HomePage
 		bank.setToolTipText(sent.setup + ": in your bank now, or the next time you open it");
 		card.add(padded(beside(bank, clear, 58)));
 		return card;
+	}
+
+	/** What to bring on the run: what isn't with the player and where it is, or all of it. */
+	private void toBring(List<JComponent> out, List<RunBag.Row> bag)
+	{
+		if (bag.isEmpty())
+		{
+			return;
+		}
+		List<RunBag.Row> missing = bag.stream().filter(r -> r.where.compareTo(RunBag.Where.LEPRECHAUN) > 0).collect(Collectors.toList());
+		out.add(GoalsPanel.head(missing.isEmpty() ? "You have everything for the run" : "Still to bring, " + missing.size() + " of " + bag.size(),
+			allItems ? "Show less" : "Show all", () -> {
+				allItems = !allItems;
+				panel.redraw();
+			}));
+		List<RunBag.Row> shown = allItems ? bag : missing;
+		if (!shown.isEmpty())
+		{
+			out.add(lines(shown.stream().map(this::itemLine)));
+		}
+	}
+
+	private JComponent itemLine(RunBag.Row r)
+	{
+		boolean with = r.where == RunBag.Where.WITH_YOU;
+		Color colour = with ? Look.GOOD : r.where == RunBag.Where.NOWHERE ? Look.BAD : r.where.name().endsWith("VAULT") ? Look.FLAME : Look.MUTED;
+		JComponent line = panel.cropLine(r.item, r.count > 1 ? r.count + " x " + r.name : r.name, GoalsPanel.CROP_TEXT + OUT, 2, GoalsPanel.value(r.where.label, colour, with));
+		line.setToolTipText(GoalsPanel.tip(r.name, WHERE.get(r.where)));
+		return line;
+	}
+
+	private static final Map<RunBag.Where, String> WHERE = Map.of(
+		RunBag.Where.WITH_YOU, "You have this with you",
+		RunBag.Where.LEPRECHAUN, "Not in your bank. The tool leprechaun beside the patches may have it",
+		RunBag.Where.BANK, "Take it from your bank",
+		RunBag.Where.VAULT, "Take it from the seed vault in the Farming Guild",
+		RunBag.Where.MAYBE_VAULT, "Not in your bank. Look in the seed vault in the Farming Guild",
+		RunBag.Where.NOWHERE, "Not in your bank or your bag");
+
+	/** Every stop of the run in order, with the ones that are done and the one they're on. */
+	private void stops(List<JComponent> out, List<SentRun.Row> stops)
+	{
+		if (stops.isEmpty())
+		{
+			return;
+		}
+		List<JComponent> all = new ArrayList<>();
+		String part = null;
+		for (SentRun.Row s : stops)
+		{
+			if (s.part != null && !s.part.equals(part))
+			{
+				part = s.part;
+				all.add(GoalsPanel.head(part, null, null));
+			}
+			JPanel line = GoalsPanel.clear(new BorderLayout(6, 0));
+			JComponent value = GoalsPanel.value(s.done ? "Done" : s.now ? "Now" : s.skipped ? "Skipped" : "", s.done ? Look.GOOD : s.now ? Look.FLAME : Look.MUTED, s.done);
+			line.add(new GoalsPanel.Wrap(s.name, Look.BODY, s.now ? Look.FG : s.done || s.skipped ? Look.MUTED : Look.FG_2,
+				GoalsPanel.CROP_TEXT + OUT - value.getPreferredSize().width, 2), BorderLayout.CENTER);
+			line.add(value, BorderLayout.EAST);
+			line.setToolTipText(GoalsPanel.tip(s.name, s.todo));
+			all.add(line);
+		}
+		out.add(GoalsPanel.head("Your route", null, null));
+		out.add(lines(all.stream()));
+	}
+
+	private static JComponent lines(Stream<JComponent> of)
+	{
+		JPanel tile = tile((g2, d) -> Look.box(g2, 0, 0, d.width, d.height, Look.RADIUS, Look.TILE, Look.LINE));
+		JPanel lines = GoalsPanel.clear(new DynamicGridLayout(0, 1, 0, 5));
+		lines.setBorder(new EmptyBorder(10, 10, 0, 10));
+		of.forEach(lines::add);
+		tile.add(lines);
+		return tile;
 	}
 
 	private JComponent runCard(PatchGroups.Group g, GoalsPanel.Extras x)

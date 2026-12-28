@@ -21,7 +21,8 @@ Click the Nib Tracker logo on RuneLite's sidebar. The first page says what to do
 - **Four numbers**: patches ready, daily tasks due, how far along your goals are, and your bingo board. Click one to open its
   page, and the arrow by a page's name to come back.
 - **One bright card**: the route or farm run you're on, with the step to do now. With neither, it's the farm run that's ready,
-  or your daily tasks.
+  or your daily tasks. On a farm run sent from the website, what you still have to bring and where it is, and every stop with
+  the ones you've done, are under it.
 - **Farm runs**: your patches as the runs they're done in (herbs with the allotments and flowers beside them, trees, bird
   houses...), ready ones first and then the soonest. Click one to see its places under it, in the order to do them. **Choose**
   picks which runs show here (or open one and press **Hide run**), and the number at the top counts only those.
@@ -115,8 +116,9 @@ Tracker** on). Then press **Send to RuneLite** in Nib Tracker and click back int
   Vorkath". Everything is gone after that: a route ends at the way in to a boss, never inside the fight.
 - **A farm run** shows its stops one at a time in the same box: "Catherby, 1 of 6 done", the teleport and the way to the patch, then
   what to pick and plant there and which stop comes next. It goes on by itself once every patch there is growing again (from
-  RuneLite's own Time Tracking plugin, so keep that on), or when you teleport away. Go to the stops in any order you like: one done
-  early counts, and the box goes back to the first still to do. A stop you leave without touching its patches isn't counted, and comes once more at the end.
+  RuneLite's own Time Tracking plugin, so keep that on). It follows where you are: go near any stop of the run and that's the
+  one to do, and a place you leave with something undone, such as the last bird house, comes round again until it's done or you
+  press **Next stop**. What's in your bank or the Farming Guild's seed vault comes first, so you don't set off without your saplings.
   When you sent several runs in one, such as herbs and then trees, the box names and counts the one you're on, and the chat says when the next one starts.
   Shift and right-click the box for **Next stop** or **Clear**. A restart of RuneLite within half an hour of sending carries on where you were.
 - **A gear setup** becomes a tag tab in your bank, through RuneLite's own **Bank Tags** plugin, and opens the next time your

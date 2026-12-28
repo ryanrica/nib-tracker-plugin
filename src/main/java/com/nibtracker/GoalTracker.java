@@ -616,6 +616,12 @@ class GoalTracker
 		return predictor == null ? Collections.emptyList() : predictor.predict(farmingTracker.entries(), System.currentTimeMillis());
 	}
 
+	/** Client thread. How many of each item the bank, the seed vault, the bag and what's worn held when last seen, by InventoryID. */
+	Map<Integer, Map<Integer, Long>> items()
+	{
+		return containers;
+	}
+
 	/** Client thread. A farm run to follow, planned from where its patches are and how they're doing. */
 	SentRun run(PatchGroups.Group g)
 	{

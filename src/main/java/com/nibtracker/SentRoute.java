@@ -16,12 +16,14 @@ import javax.inject.Singleton;
 import lombok.RequiredArgsConstructor;
 import net.runelite.api.Client;
 import net.runelite.api.Player;
+import net.runelite.api.Skill;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.gameval.InventoryID;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.events.PluginMessage;
 import net.runelite.client.game.ItemManager;
+import net.runelite.client.game.ItemVariationMapping;
 import net.runelite.client.plugins.PluginManager;
 import net.runelite.client.ui.overlay.worldmap.WorldMapPoint;
 import net.runelite.client.ui.overlay.worldmap.WorldMapPointManager;
@@ -56,6 +58,8 @@ class SentRoute
 	private static final int ELSEWHERE = 40;
 	/* How many ticks the box says the player is there: about ten seconds. */
 	private static final int THERE_FOR = 16;
+	/* The Farming level to get into the Farming Guild: https://oldschool.runescape.wiki/w/Farming_Guild */
+	private static final int GUILD_LEVEL = 45;
 
 	private final Client client;
 	private final EventBus eventBus;
@@ -70,7 +74,13 @@ class SentRoute
 	private WorldPoint to;
 	private RouteSteps steps;
 	private SentRun run;
+	/* What the run takes along, or null when that isn't known. */
+	private RunBag bag;
+	/* The teleport shown for the run's stop, and whether the player was there a tick ago. */
+	private RouteSteps.Way way;
+	private boolean wasThere;
 	private Supplier<List<Routines.Patch>> farm = Collections::emptyList;
+	private Supplier<Map<Integer, Map<Integer, Long>>> items = Collections::emptyMap;
 	private RouteClick.End end = RouteClick.End.NONE;
 	private RouteSteps.Stage stage = RouteSteps.Stage.WALK;
 	/* Where the player was a tick ago. */
@@ -85,16 +95,52 @@ class SentRoute
 	/* Whether Shortest Path was asked not to draw. */
 	private boolean quiet;
 
-	/** Where a run looks up the patches: as RuneLite's Time Tracking last saved them. */
-	void patches(Supplier<List<Routines.Patch>> farm)
+	/** Where a run looks up the patches, as RuneLite's Time Tracking last saved them, and the player's items by container. */
+	void patches(Supplier<List<Routines.Patch>> farm, Supplier<Map<Integer, Map<Integer, Long>>> items)
 	{
 		this.farm = farm;
+		this.items = items;
+	}
+
+	/** What the run takes along, by the squares of its bank tab. Not for one that's under way: what has been planted would count as missing. */
+	void bring(Map<Integer, Integer> cells)
+	{
+		if (run.begun())
+		{
+			return;
+		}
+		bag = cells.isEmpty() ? null : new RunBag(cells, this::itemName, i -> ItemVariationMapping.getVariations(ItemVariationMapping.map(i)));
+		int turn = run.turn();
+		look();
+		afterRun(turn);
+	}
+
+	private void look()
+	{
+		if (bag != null)
+		{
+			bag.look(items.get(), run.begun(), farmingLevel() >= GUILD_LEVEL);
+			run.bring(bag.missing(), bag.bank(), bag.fetch());
+		}
+	}
+
+	/** The run's stops, for the panel; none without a run. */
+	List<SentRun.Row> stops()
+	{
+		return run == null ? Collections.emptyList() : run.rows();
+	}
+
+	/** What the run takes along and where each thing is; none when that isn't known. */
+	List<RunBag.Row> bag()
+	{
+		return bag == null ? Collections.emptyList() : bag.rows();
 	}
 
 	/** Shows the way to a place, in place of the last one or a run. True when a map plugin is on to plan the route. */
 	boolean show(String name, WorldPoint place, List<RouteSteps.Way> ways, RouteClick.End end)
 	{
 		run = null;
+		bag = null;
 		return go(name, place, ways, end);
 	}
 
@@ -102,6 +148,7 @@ class SentRoute
 	boolean show(SentRun run)
 	{
 		this.run = run;
+		bag = null;
 		return goStop();
 	}
 
@@ -114,7 +161,8 @@ class SentRoute
 	private boolean goStop()
 	{
 		SentRun.Stop s = run.stop();
-		return go(s.name, s.place, s.way == null ? Collections.emptyList() : Collections.singletonList(s.way), RouteClick.End.NONE);
+		way = run.way(here());
+		return go(s.name, s.place, way == null ? Collections.emptyList() : Collections.singletonList(way), RouteClick.End.NONE);
 	}
 
 	private boolean go(String name, WorldPoint place, List<RouteSteps.Way> ways, RouteClick.End end)
@@ -168,9 +216,10 @@ class SentRoute
 		last = me;
 		if (run != null)
 		{
-			int at = run.at();
+			int turn = run.turn();
+			look();
 			run.tick(me, was, farm.get(), now());
-			return afterRun(at);
+			return afterRun(turn);
 		}
 		boolean atWayIn = me != null && me.distanceTo(to) <= ARRIVED;
 		if (atWayIn)
@@ -217,9 +266,9 @@ class SentRoute
 		{
 			return false;
 		}
-		int at = run.at();
+		int turn = run.turn();
 		run.skip();
-		return afterRun(at);
+		return afterRun(turn);
 	}
 
 	private boolean afterRun(int was)
@@ -228,14 +277,16 @@ class SentRoute
 		{
 			arrived = run.name + " done.";
 			run = null;
+			bag = null;
 			clearPath(); // a run can end before the player gets to its last stop
 			unmark();
 			over(arrived, null);
 			return true;
 		}
-		if (run.at() != was)
+		boolean there = run.there(), left = wasThere && !there;
+		wasThere = there;
+		if (run.turn() != was || left || !there && run.way(here()) != way)
 		{
-			boolean there = run.there();
 			goStop();
 			last = here();
 			if (!there)
@@ -243,7 +294,7 @@ class SentRoute
 				return false;
 			}
 		}
-		if (run.there())
+		if (there)
 		{
 			hush();
 			marksDown();
@@ -303,6 +354,7 @@ class SentRoute
 	void clear()
 	{
 		run = null;
+		bag = null;
 		thereFor = 0;
 		hide();
 		if (to != null)
@@ -440,8 +492,18 @@ class SentRoute
 			.filter(Objects::nonNull)
 			.flatMap(c -> Arrays.stream(c.getItems()))
 			.filter(i -> i.getId() > 0)
-			.map(i -> itemManager.getItemComposition(i.getId()).getMembersName())
+			.map(i -> itemName(i.getId()))
 			.collect(Collectors.toSet());
+	}
+
+	int farmingLevel()
+	{
+		return client.getRealSkillLevel(Skill.FARMING);
+	}
+
+	String itemName(int id)
+	{
+		return itemManager.getItemComposition(id).getMembersName();
 	}
 
 	private static BufferedImage pinImage()

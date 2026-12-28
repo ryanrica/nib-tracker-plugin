@@ -3,16 +3,21 @@ package com.nibtracker;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import lombok.EqualsAndHashCode;
 import lombok.RequiredArgsConstructor;
 import net.runelite.api.coords.WorldPoint;
 
 /**
  * A farm run the player sent from the website: its stops in order, which one they're on, and what is left to do there. A stop
- * is done when none of its patches is left to pick, clear or plant, or when the player goes on by teleport after doing
- * something there: nobody has to click through it. Stops can be done in any order: one done out of turn counts, and the run
- * goes back to the first still to do. Pure, so it can be tested.
+ * is done when none of its patches is left to pick, clear or plant: nobody has to click through it. It follows the player: a
+ * stop they're near is the one to do, whichever was next, and one they leave unfinished comes round again until it's done or
+ * they press Next stop. Pure, so it can be tested.
  */
 class SentRun
 {
@@ -30,34 +35,68 @@ class SentRun
 		final String part;
 	}
 
-	/* Tiles from a stop's first patch that count as being there. */
-	private static final int HERE = 10;
-	/* How far a teleport has to take them to have left: bird houses are done with one between them. */
+	/** A stop as the panel lists it, with the teleport there and what to do. */
+	@EqualsAndHashCode
+	@RequiredArgsConstructor
+	static final class Row
+	{
+		final String name;
+		final String part;
+		final boolean now;
+		final boolean done;
+		final boolean skipped;
+		final String todo;
+	}
+
+	/* Tiles from a stop's first patch that count as being there, and as being close enough to do it before any other. */
+	private static final int HERE = 10, NEAR = 64;
+	/* How far a teleport has to take them to have left. */
 	private static final int AWAY = 150;
 	/* Ticks: how long to have been there for leaving to count, how long a finished stop stays, and longer when there is a
 	   gardener to pay. */
 	private static final int STAYED = 5, SETTLE = 3, PAYING = 25;
+	/* The four bird houses, which the website sends as one stop: two by each of these, with a mushtree between them. */
+	private static final String HOUSES = "birdhouse", ISLAND = "Fossil Island", VALLEY = "Verdant Valley", MEADOW = "Mushroom Meadow";
+	private static final WorldPoint BY_VALLEY = new WorldPoint(3765, 3757, 0), BY_MEADOW = new WorldPoint(3679, 3815, 0);
+	private static final RouteSteps.Way MUSHTREE = new RouteSteps.Way("Mushtree to the " + MEADOW, new WorldPoint(3676, 3871, 0), Collections.emptyList());
 	private static final int BIRD_HOUSES = 4;
+	/* By the Farming Guild's west wall: https://oldschool.runescape.wiki/w/Seed_vault */
+	private static final WorldPoint VAULT = new WorldPoint(1247, 3740, 0);
+	/* These grow back after picking, so nothing has to be planted. */
+	private static final List<String> REGROW = Arrays.asList("bush", "cactus", "fruit_tree");
 	/* Where a patch's names start, after its region and kind. */
 	private static final int NAMED = 2;
-	/* What became of a stop. LATER was left as it was in its turn, so it comes once more after the others; SKIPPED isn't
-	   coming again. OUT was never on it: everything there was growing when the run started. */
+	/* What became of a stop. LATER was left unfinished in its turn, so it comes again after the others; SKIPPED isn't coming
+	   again. OUT was never on it: everything there was growing when the run started. */
 	private static final char TO_DO = '0', DONE = '1', SKIPPED = '2', LATER = '3', OUT = '4';
 
 	final String id;
 	final String name;
 	final List<Stop> stops;
 	private final char[] state;
+	/* The teleport of the nearest other stop, for one that's reached on foot from it: only of use from further off. */
+	private final RouteSteps.Way[] beside;
+	/* Whether something was left to do at each stop since the run started. */
+	private final boolean[] open;
 	private int at;
+	/* How many times the stop to show has changed. */
+	private int turn;
 	/* Ticks since the player got to this stop, 0 before that. */
 	private int here;
-	/* Whether something was left to do since this became the stop. */
-	private boolean open;
+	/* Whether this stop is only shown because they came near it. */
+	private boolean strayed;
 	private int settled;
-	private boolean[] planted;
-	/* What the patches here looked like once the player was there, null before that. */
-	private String found;
-	private boolean worked;
+	/* Of each kind of patch at this stop, how many are left to do and how many are growing. */
+	private int[] left, grown;
+	/* Whether leaving this stop now would finish it. */
+	private boolean enough;
+	/* What isn't in the bag yet, and the trip to the seed vault for it: null when there's none to make. */
+	private List<String> missing = Collections.emptyList();
+	/* What to say before the first stop while there are things to take from the bank, or null. */
+	private String bankFirst;
+	private boolean begun;
+	private Stop vault;
+	private boolean atVault, vaultSkipped;
 	/* What to say of a part that has just been finished, null when nothing is. */
 	private String partDone;
 
@@ -68,7 +107,40 @@ class SentRun
 		this.stops = stops;
 		state = new char[stops.size()];
 		Arrays.fill(state, TO_DO);
+		open = new boolean[stops.size()];
+		beside = stops.stream().map(s -> s.way == null || s.way == MUSHTREE ? nearest(s.place) : null).toArray(RouteSteps.Way[]::new);
 		go(0);
+	}
+
+	/** The website's stops, with its one for the bird houses as two. */
+	static List<Stop> split(List<Stop> stops)
+	{
+		List<Stop> out = new ArrayList<>();
+		for (Stop s : stops)
+		{
+			if (s.jobs.isEmpty() || s.patches.size() != 1 || !HOUSES.equals(s.patches.get(0)[1]) || s.patches.get(0).length > NAMED)
+			{
+				out.add(s);
+				continue;
+			}
+			List<String> job = Collections.singletonList(s.jobs.get(0).replaceFirst("^" + BIRD_HOUSES + " ", BIRD_HOUSES / 2 + " "));
+			out.add(new Stop(VALLEY, BY_VALLEY, s.way, job, houses(VALLEY + " (Northeast)", VALLEY + " (Southwest)"), s.part));
+			out.add(new Stop(MEADOW, BY_MEADOW, MUSHTREE, job, houses(MEADOW + " (North)", MEADOW + " (South)"), s.part));
+		}
+		return out;
+	}
+
+	private static List<String[]> houses(String one, String other)
+	{
+		return Collections.singletonList(new String[]{ISLAND, HOUSES, one, other});
+	}
+
+	/* The website's teleport to the stop nearest a place, without the steps from there; null when none is near. */
+	private RouteSteps.Way nearest(WorldPoint place)
+	{
+		return stops.stream().filter(s -> s.way != null && s.way != MUSHTREE && s.place.distanceTo(place) <= AWAY)
+			.min(Comparator.comparingInt(s -> s.place.distanceTo(place)))
+			.map(s -> new RouteSteps.Way(s.way.name, s.way.land, Collections.emptyList())).orElse(null);
 	}
 
 	/** Carries on where it was, from what {@link #saved} gave. False for another run's, which is ignored. */
@@ -79,6 +151,7 @@ class SentRun
 			return false;
 		}
 		saved.getChars(id.length() + 1, saved.length(), state, 0);
+		begun = saved.indexOf(DONE, id.length() + 1) > 0;
 		go(next(-1));
 		partDone = null;
 		return true;
@@ -107,27 +180,72 @@ class SentRun
 		return at;
 	}
 
+	/** Changes whenever there's another stop to show, or the same one afresh. */
+	int turn()
+	{
+		return turn;
+	}
+
 	boolean over()
 	{
 		return at < 0;
 	}
 
+	/** Where to go now: the stop they're on, or the seed vault first for what's missing. */
 	Stop stop()
 	{
-		return stops.get(at);
+		return fetching() ? vault : stops.get(at);
+	}
+
+	/** The teleport there for a player at {@code me}, or null on foot. */
+	RouteSteps.Way way(WorldPoint me)
+	{
+		Stop s = stop();
+		boolean far = !fetching() && beside[at] != null && (me == null || me.distanceTo2D(s.place) > AWAY);
+		return far ? beside[at] : s.way;
 	}
 
 	boolean there()
 	{
-		return here > 0;
+		return fetching() ? atVault : here > 0;
+	}
+
+	private boolean fetching()
+	{
+		return vault != null && here == 0;
+	}
+
+	/** Whether they've been at a stop yet. */
+	boolean begun()
+	{
+		return begun;
+	}
+
+	/** What isn't in the bag for the run, by name, and what of it to get from the bank and the seed vault, in words (null for nothing). */
+	void bring(List<String> missing, String bank, String fetch)
+	{
+		this.missing = missing;
+		bankFirst = bank;
+		String job = fetch == null || vaultSkipped ? null : fetch;
+		if (!Objects.equals(job, vault == null ? null : vault.jobs.get(0)))
+		{
+			vault = job == null ? null : new Stop("Seed vault", VAULT, nearest(VAULT), Collections.singletonList(job), Collections.emptyList(), null);
+			turn++;
+		}
 	}
 
 	/** Goes on to the next stop, whatever is left here. */
 	void skip()
 	{
-		if (!over())
+		if (!over() && fetching())
 		{
-			leave(worked ? DONE : SKIPPED);
+			vaultSkipped = true;
+			vault = null;
+			turn++;
+		}
+		else if (!over())
+		{
+			leave(here > STAYED && enough ? DONE : SKIPPED);
 		}
 	}
 
@@ -137,19 +255,11 @@ class SentRun
 		go(next(-1));
 	}
 
-	/* What leaving this stop without planting it all makes of it: done if anything was, or if Time Tracking can't tell. Left as
-	   it was, it keeps its turn if that hasn't come, and otherwise comes once more. */
+	/* What leaving this stop makes of it. One that isn't finished keeps its turn if that hasn't come, and otherwise comes again
+	   after the others. */
 	private char left()
 	{
-		if (here <= STAYED)
-		{
-			return state[at];
-		}
-		if (worked || found == null || found.isEmpty())
-		{
-			return DONE;
-		}
-		return at != next(-1) ? state[at] : state[at] == LATER ? SKIPPED : LATER;
+		return here <= STAYED ? state[at] : enough ? DONE : at != next(-1) ? state[at] : LATER;
 	}
 
 	/** Ends it. */
@@ -167,30 +277,22 @@ class SentRun
 			partDone = part + " done. Next: " + next + ", " + stops.get(to).name + ".";
 		}
 		at = to;
+		turn++;
 		here = 0;
+		strayed = false;
 		settled = 0;
-		open = false;
-		found = null;
-		worked = false;
-		planted = new boolean[to < 0 ? 0 : stops.get(to).patches.size()];
+		enough = false;
+		left = new int[to < 0 ? 0 : stops.get(to).patches.size()];
+		Arrays.fill(left, 1);
+		grown = new int[left.length];
 	}
 
-	/* The first stop still to do other than this one, those left for later last; -1 when there is none. */
+	/* The first stop still to do other than {@code but}, then those left for later, each in turn; -1 when there is none. */
 	private int next(int but)
 	{
-		int later = -1;
-		for (int i = 0; i < state.length; i++)
-		{
-			if (i != but && state[i] == TO_DO)
-			{
-				return i;
-			}
-			if (i != but && state[i] == LATER && later < 0)
-			{
-				later = i;
-			}
-		}
-		return later;
+		int n = state.length;
+		return IntStream.range(0, n).filter(i -> i != but && state[i] == TO_DO).findFirst().orElseGet(() ->
+			IntStream.rangeClosed(1, n).map(i -> (at + i) % n).filter(i -> i != but && state[i] == LATER).findFirst().orElse(-1));
 	}
 
 	private boolean over(int stop)
@@ -205,78 +307,99 @@ class SentRun
 		{
 			return;
 		}
-		int by = by(me);
-		if (by >= 0 && by != at)
-		{
-			state[at] = here > 0 ? left() : state[at];
-			go(by);
-		}
-		if (here > 0 || by == at)
+		atVault = vault != null && me.distanceTo(vault.place) <= HERE;
+		follow(me, was == null || RouteSteps.jumped(was, me));
+		if (here > 0 || me.distanceTo(stops.get(at).place) <= HERE)
 		{
 			here++;
+			begun = true;
 		}
-		Stop s = stop();
-		boolean all = !s.patches.isEmpty();
-		for (int i = 0; i < planted.length; i++)
+		for (int i = 0; i < state.length; i++)
 		{
-			planted[i] = planted(s.patches.get(i), farm, now);
-			all &= planted[i];
+			if (!over(i) && i != at)
+			{
+				boolean all = stops.get(i).patches.stream().allMatch(p -> planted(p, farm, now));
+				// Done from another stop: the bird houses are close to other patches.
+				state[i] = all && open[i] ? DONE : state[i];
+				open[i] |= !all;
+			}
 		}
-		if (here > SETTLE)
+		Stop s = stops.get(at);
+		boolean all = !s.patches.isEmpty(), known = false;
+		enough = true;
+		for (int i = 0; i < left.length; i++)
 		{
-			String looks = looks(s, farm, now);
-			found = found == null ? looks : found;
-			worked |= !looks.equals(found);
+			int[] of = patches(s.patches.get(i), farm, now);
+			left[i] = of[0];
+			grown[i] = of[1];
+			all &= of[0] == 0;
+			enough &= of[0] <= of[2];
+			known |= of[3] > 0;
 		}
-		open |= !all;
-		settled = all && (open || here > 0) ? settled + 1 : 0;
-		if (settled > (open && pays(s) ? PAYING : SETTLE))
+		// Time Tracking may be off, and then nothing here can be told.
+		enough |= !known;
+		open[at] |= !all;
+		settled = all && (open[at] || here > 0) ? settled + 1 : 0;
+		if (settled > (open[at] && pays(s) ? PAYING : SETTLE))
 		{
 			leave(DONE);
+			follow(me, true);
 		}
 		else if (here > 0 && away(me, was))
 		{
 			leave(left());
+			follow(me, true);
 		}
 	}
 
-	/* The stop still to do that the player stands at, this one first; -1 for none. */
-	private int by(WorldPoint me)
+	private void follow(WorldPoint me, boolean arrived)
 	{
-		if (me.distanceTo(stop().place) <= HERE)
+		int by = over() ? at : by(me, arrived);
+		if (by != at)
+		{
+			state[at] = left();
+			go(by);
+			strayed = by != next(-1);
+		}
+	}
+
+	/*
+	 * The stop to do from where the player is: the one they stand at, this one first, and otherwise this one while they're near
+	 * it or its teleport has just taken them. Away from it, the nearest one they're near takes its place; one they've left for
+	 * later only once they've come back ({@code arrived}), not as they walk off. Gone again without stopping, it's back to the
+	 * run's order.
+	 */
+	private int by(WorldPoint me, boolean arrived)
+	{
+		int to = me.distanceTo(stops.get(at).place), best = at;
+		if (to <= HERE)
 		{
 			return at;
 		}
+		RouteSteps.Way way = stops.get(at).way;
+		boolean landed = way != null && way.landed(me);
+		int near = to <= NEAR || landed ? HERE : NEAR;
+		if (strayed && here == 0 && !landed && me.distanceTo2D(stops.get(at).place) > AWAY && state[next(-1)] == TO_DO)
+		{
+			best = next(-1);
+		}
 		for (int i = 0; i < state.length; i++)
 		{
-			if (!over(i) && me.distanceTo(stops.get(i).place) <= HERE)
+			int far = me.distanceTo(stops.get(i).place);
+			if (!over(i) && far <= near && (far <= HERE || arrived || state[i] == TO_DO))
 			{
-				return i;
+				near = far - 1;
+				best = i;
 			}
 		}
-		return -1;
+		return best;
 	}
 
 	private boolean away(WorldPoint me, WorldPoint was)
 	{
 		int n = next(at);
 		RouteSteps.Way way = n < 0 ? null : stops.get(n).way;
-		return RouteSteps.jumped(was, me) && (me.distanceTo2D(stop().place) > AWAY || way != null && way.landed(me));
-	}
-
-	/* What RuneLite knows of a stop's patches that changes when the player does something with them, and not by growing. */
-	private static String looks(Stop s, List<Routines.Patch> farm, long now)
-	{
-		StringBuilder out = new StringBuilder();
-		for (Routines.Patch p : farm)
-		{
-			if (s.patches.stream().anyMatch(q -> of(q, p)))
-			{
-				boolean ready = "ready".equals(p.state) || p.readyAt(now);
-				out.append(p.name).append(ready ? "ready" + p.progress : p.state).append(p.itemId).append(p.crop).append(';');
-			}
-		}
-		return out.toString();
+		return RouteSteps.jumped(was, me) && (me.distanceTo2D(stops.get(at).place) > AWAY || way != null && way.landed(me));
 	}
 
 	/** Whether a patch is {@code patch}, a {region, kind} or one with names. */
@@ -288,22 +411,25 @@ class SentRun
 	/** Whether nothing is left to do with these patches: all of them are growing. One RuneLite hasn't seen may need planting. */
 	private static boolean planted(String[] patch, List<Routines.Patch> farm, long now)
 	{
-		boolean houses = "birdhouse".equals(patch[1]);
-		int growing = 0;
+		return patches(patch, farm, now)[0] == 0;
+	}
+
+	/* How many of these patches are left to do, are growing, have been picked and grow back, and are known to RuneLite. */
+	private static int[] patches(String[] patch, List<Routines.Patch> farm, long now)
+	{
+		int growing = 0, picked = 0, known = 0;
 		for (Routines.Patch p : farm)
 		{
-			if (!of(patch, p))
+			if (of(patch, p))
 			{
-				continue;
+				known++;
+				boolean ready = p.readyAt(now);
+				growing += "growing".equals(p.state) && !ready ? 1 : 0;
+				picked += ready && p.progress == 0 && REGROW.contains(p.kind) ? 1 : 0;
 			}
-			boolean grows = "growing".equals(p.state) && !p.readyAt(now);
-			if (!grows && !houses)
-			{
-				return false;
-			}
-			growing += grows ? 1 : 0;
 		}
-		return growing >= (patch.length > NAMED ? patch.length - NAMED : houses ? BIRD_HOUSES : 1);
+		int all = patch.length > NAMED ? patch.length - NAMED : HOUSES.equals(patch[1]) ? BIRD_HOUSES : Math.max(1, known);
+		return new int[]{Math.max(0, all - growing), growing, picked, known};
 	}
 
 	/* Time Tracking lists coral with the seaweed. */
@@ -320,20 +446,63 @@ class SentRun
 	/** The box's lines for this stop: {@code way} is how to get there, left out once they are. */
 	List<RouteSteps.Line> lines(List<RouteSteps.Line> way)
 	{
-		List<RouteSteps.Line> out = new ArrayList<>(there() ? Collections.emptyList() : way);
+		List<RouteSteps.Line> out = new ArrayList<>();
 		Stop s = stop();
 		boolean now = there();
+		if (!now && !begun && bankFirst != null)
+		{
+			out.add(new RouteSteps.Line(bankFirst, false, true));
+			way.forEach(l -> out.add(new RouteSteps.Line(l.text, l.done, false)));
+		}
+		else if (!now)
+		{
+			out.addAll(way);
+		}
+		if (fetching())
+		{
+			out.add(new RouteSteps.Line(s.jobs.get(0), false, now));
+			return out;
+		}
+		String lacks = now ? lacks(s) : "";
+		if (!lacks.isEmpty())
+		{
+			out.add(new RouteSteps.Line("Not with you: " + lacks, false, true));
+			now = false;
+		}
 		for (int i = 0; i < s.jobs.size(); i++)
 		{
-			boolean ticked = i < planted.length && planted[i], next = now && !ticked && i < Math.max(1, planted.length);
-			out.add(new RouteSteps.Line(s.jobs.get(i), ticked, next));
+			boolean patch = i < left.length, ticked = patch && left[i] == 0, next = now && !ticked && i < Math.max(1, left.length);
+			out.add(new RouteSteps.Line(s.jobs.get(i) + (patch && !ticked && grown[i] > 0 ? " (" + left[i] + " left)" : ""), ticked, next));
 			now &= !next;
 		}
-		if (now && settled > 0 && open && pays(s))
+		if (now && settled > 0 && open[at] && pays(s))
 		{
 			out.add(new RouteSteps.Line("Pay the gardener before you go", false, true));
 		}
 		return out;
+	}
+
+	/* What this stop's patches are planted with that isn't in the bag: "Mahogany sapling" for "then plant mahogany". */
+	private String lacks(Stop s)
+	{
+		return missing.stream().filter(m -> IntStream.range(0, Math.min(left.length, s.jobs.size()))
+			.anyMatch(i -> left[i] > 0 && s.jobs.get(i).toLowerCase(Locale.ROOT).contains(m.toLowerCase(Locale.ROOT).replaceFirst(" (sapling|seed|spore|bird house|logs)$", ""))))
+			.map(m -> m.toLowerCase(Locale.ROOT)).collect(Collectors.joining(", "));
+	}
+
+	/** Every stop that's on the run, in order, and the seed vault while that comes first, for the panel. */
+	List<Row> rows()
+	{
+		List<Row> rows = new ArrayList<>();
+		on(null).forEach(i -> {
+			Stop s = stops.get(i);
+			if (i == at && fetching())
+			{
+				rows.add(new Row(vault.name, s.part, true, false, false, vault.jobs.get(0)));
+			}
+			rows.add(new Row(s.name, s.part, i == at && !fetching(), state[i] == DONE, state[i] == SKIPPED, (s.way == null ? "" : s.way.name + ". ") + String.join(". ", s.jobs)));
+		});
+		return rows;
 	}
 
 	/** How far the run is, as "2 of 6 done". */
@@ -345,7 +514,7 @@ class SentRun
 	/** How far the part of the run this stop is on is, or the run itself when it's all one. */
 	RouteProgress progress(List<RouteSteps.Line> lines)
 	{
-		String part = stop().part;
+		String part = stops.get(at).part;
 		return new RouteProgress(part == null ? name : part, stop().name, RouteProgress.step(lines), done(part), (int) on(part).count());
 	}
 
@@ -371,12 +540,12 @@ class SentRun
 	/** What comes after this stop. */
 	String after()
 	{
-		int n = next(at);
+		int n = fetching() ? at : next(at);
 		if (n < 0)
 		{
 			return "Last stop";
 		}
 		Stop s = stops.get(n);
-		return "Next: " + (s.part == null || s.part.equals(stop().part) ? "" : s.part + ", ") + s.name;
+		return "Next: " + (s.part == null || s.part.equals(stops.get(at).part) ? "" : s.part + ", ") + s.name;
 	}
 }
