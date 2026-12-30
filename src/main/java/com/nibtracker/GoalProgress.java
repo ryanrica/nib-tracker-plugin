@@ -175,9 +175,12 @@ final class GoalProgress
 			{
 				continue;
 			}
-			JsonElement params = o.get("params");
-			Goal goal = new Goal(id, text(o, "title").isEmpty() ? "Goal" : text(o, "title"), type,
-				params != null && params.isJsonObject() ? params.getAsJsonObject() : new JsonObject(),
+			JsonElement p = o.get("params");
+			JsonObject params = p != null && p.isJsonObject() ? p.getAsJsonObject() : new JsonObject();
+			String title = text(o, "title").isEmpty() ? "Goal" : text(o, "title"), boss = text(params, "boss");
+			// The website can name a goal by the hiscores' key: "500 the_corrupted_gauntlet kc".
+			title = boss.isEmpty() ? title : title.replace(boss, BossIcon.name(boss));
+			Goal goal = new Goal(id, title, type, params,
 				number(o, "target", -1), number(o, "current", -1), number(o, "progress", -1),
 				o.has("done") && o.get("done").isJsonPrimitive() && o.get("done").getAsBoolean(), (int) number(o, "points", 0), text(o, "info"));
 			goal.parent = text(o, "parent");

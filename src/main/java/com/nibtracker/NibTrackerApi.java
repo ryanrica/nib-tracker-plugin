@@ -68,13 +68,18 @@ class NibTrackerApi
 		post("ingest", key, body, done);
 	}
 
-	/** What the player sent from the website, leaving out the ids in {@code have}. Says nothing about the character. */
-	void sent(String key, List<String> have, Consumer<JsonObject> done)
+	/** What the player sent from the website, leaving out the ids in {@code have} and what is for another character than {@code who}: {@code run} is a saved run to send now, or null. */
+	void sent(String key, JsonObject who, List<String> have, String run, Consumer<JsonObject> done)
 	{
 		JsonArray ids = new JsonArray();
 		have.forEach(ids::add);
 		JsonObject body = new JsonObject();
+		body.add("who", who);
 		body.add("have", ids);
+		if (run != null)
+		{
+			body.addProperty("run", run);
+		}
 		post("sent", key, body, done);
 	}
 

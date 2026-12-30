@@ -158,6 +158,9 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 	private RouteClickOverlay routeClickOverlay;
 
 	@Inject
+	private RouteScreenOverlay routeScreenOverlay;
+
+	@Inject
 	private ChatMessageManager chatMessages;
 
 	private NavigationButton goalsButton;
@@ -222,13 +225,15 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 		grandExchange.start(this);
 		farming.start(this);
 		collectionLog.start(this);
-		GoalsPanel panel = new GoalsPanel(itemManager, skillIconManager);
+		GoalsPanel panel = new GoalsPanel(itemManager, skillIconManager, goals);
 		goals.start(this, panel);
-		panel.onSends(() -> clientThread.invoke(sends::check), () -> clientThread.invoke(sends::clearRoute), () -> clientThread.invoke(sends::openSetup),
-			() -> clientThread.invoke(sends::openBank));
-		clientThread.invoke(() -> sends.start(this::active, this::chatInColour, shown -> SwingUtilities.invokeLater(() -> panel.showSends(shown))));
+		panel.onSends(() -> clientThread.invoke(() -> sends.check(null)), run -> clientThread.invoke(() -> sends.startRun(run, goals::run)), () -> clientThread.invoke(sends::clearRoute), () -> clientThread.invoke(sentSetup::open),
+			() -> clientThread.invoke(sentSetup::openBank));
+		panel.onPath(() -> clientThread.invoke(sends::showStep), () -> clientThread.invoke(sends::openStep), () -> clientThread.invoke(sends::clearPath));
+		sends.looks(goals::look);
+		clientThread.invoke(() -> sends.start(() -> who, this::chatInColour, shown -> SwingUtilities.invokeLater(() -> panel.showSends(shown))));
 		goalsButton = NavigationButton.builder()
-			.tooltip("Nib Tracker goals")
+			.tooltip("Nib Tracker")
 			.icon(goalsIcon())
 			.priority(8)
 			.panel(panel)
@@ -237,9 +242,10 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 		overlayManager.add(goalOverlay);
 		routeOverlay.onClear(() -> clientThread.invoke(sends::clearRoute));
 		routeOverlay.onNext(() -> clientThread.invoke(sends::nextStop));
-		sentRoute.patches(goals::patches);
+		sentRoute.patches(goals::patches, goals::all, goals::items);
 		overlayManager.add(routeOverlay);
 		overlayManager.add(routeClickOverlay);
+		overlayManager.add(routeScreenOverlay);
 		ticker = executor.scheduleWithFixedDelay(this::tick, 2, 1, TimeUnit.SECONDS);
 		if (client.getGameState() == GameState.LOGGED_IN)
 		{
@@ -259,6 +265,7 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 		overlayManager.remove(goalOverlay);
 		overlayManager.remove(routeOverlay);
 		overlayManager.remove(routeClickOverlay);
+		overlayManager.remove(routeScreenOverlay);
 		goalsButton = null;
 		for (Object t : trackers())
 		{
@@ -277,10 +284,10 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 
 	private Object[] trackers()
 	{
-		return new Object[]{progress, slayer, trips, containers, grandExchange, collectionLog, goals, sends, sentSetup};
+		return new Object[]{progress, slayer, trips, containers, grandExchange, collectionLog, goals, sends, sentSetup, routeScreenOverlay};
 	}
 
-	/** The Goals panel's toolbar icon: the Nib Tracker logo (64 px in the jar, shown at 18 px). */
+	/** The panel's toolbar icon: the Nib Tracker logo (64 px in the jar, shown at 18 px). */
 	private static BufferedImage goalsIcon()
 	{
 		return ImageUtil.resizeImage(ImageUtil.loadImageResource(NibTrackerPlugin.class, "goals_icon.png"), 18, 18, true);
@@ -370,7 +377,7 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 			clientThread.invoke(containers::resend);
 		}
 		clientThread.invoke(sends::settingsChanged);
-		// Any of the plugin's settings can change what the Goals panel or the game screen shows.
+		// Any of the plugin's settings can change what the panel or the game screen shows.
 		goals.refresh();
 	}
 
@@ -419,7 +426,7 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 			value += price * s.getQuantity();
 			JsonObject it = new JsonObject();
 			it.addProperty("id", s.getId());
-			it.addProperty("name", itemManager.getItemComposition(s.getId()).getName());
+			it.addProperty("name", itemManager.getItemComposition(s.getId()).getMembersName());
 			it.addProperty("qty", s.getQuantity());
 			it.addProperty("price", price);
 			items.add(it);
@@ -961,6 +968,8 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 				return "diaries";
 			case "slayer_task_done":
 				return "slayer";
+			case "item_charges":
+				return "bank";
 			default:
 				return "kc";
 		}
@@ -981,6 +990,8 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 				return config.sendTasks();
 			case "slayer_task_done":
 				return config.sendSlayer();
+			case "item_charges":
+				return config.sendBank();
 			default:
 				return config.sendKc();
 		}

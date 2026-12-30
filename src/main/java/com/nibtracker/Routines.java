@@ -5,7 +5,11 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 
 /**
  * Daily tasks and farm timers from the server's settings (dailies, farm), and the time maths for showing them. The
@@ -79,6 +83,8 @@ final class Routines
 		String travelItem = "";
 		/* empty, growing, ready, diseased, dead or unknown, from Nib Tracker; "growing" or "ready" when the feed has none. */
 		String state;
+		/* Where the game keeps it (see RouteClick.var); only on the patches from PatchPredictor.every. */
+		int var;
 		/* How far it has grown, 0 to 1; -1 when unknown. */
 		double progress = -1;
 
@@ -110,6 +116,15 @@ final class Routines
 		{
 			return region + "|" + name + "|" + kind;
 		}
+	}
+
+	/** A farm run saved on the website: its patches as {region, kind}. The website hands over its stops when it's started. */
+	@RequiredArgsConstructor
+	static final class Run
+	{
+		final String id;
+		final String name;
+		final List<String[]> patches;
 	}
 
 	/**
@@ -161,6 +176,16 @@ final class Routines
 			this.name = name;
 			this.size = size;
 			this.tiles = new Tile[size * size];
+		}
+
+		long total()
+		{
+			return Arrays.stream(tiles).filter(Objects::nonNull).count();
+		}
+
+		long done()
+		{
+			return Arrays.stream(tiles).filter(t -> t != null && t.done).count();
 		}
 	}
 
@@ -217,19 +242,53 @@ final class Routines
 		List<Stop> out = new ArrayList<>();
 		for (JsonObject o : objects(e, 60))
 		{
-			int n = (int) num(o, "stop");
-			String place = str(o, "place");
-			if (n > 0 && !place.isEmpty())
+			Stop s = stop(o);
+			if (s.stop > 0 && !s.place.isEmpty())
 			{
-				Stop s = new Stop(n, place);
-				for (JsonObject t : objects(o.get("teles"), 6))
-				{
-					if (!str(t, "travel").isEmpty())
-					{
-						s.teles.add(new Tele(str(t, "travel"), str(t, "how"), str(t, "cat"), str(t, "item")));
-					}
-				}
 				out.add(s);
+			}
+		}
+		return out;
+	}
+
+	/** The stops at patches RuneLite has nothing on, which have no number, by each patch's "region|kind". */
+	static Map<String, Stop> unseen(JsonElement e)
+	{
+		Map<String, Stop> out = new HashMap<>();
+		for (JsonObject o : objects(e, 60))
+		{
+			Stop s = stop(o);
+			objects(o.get("at"), 20).forEach(p -> out.put(str(p, "r") + "|" + str(p, "k"), s));
+		}
+		return out;
+	}
+
+	private static Stop stop(JsonObject o)
+	{
+		Stop s = new Stop((int) num(o, "stop"), str(o, "place"));
+		for (JsonObject t : objects(o.get("teles"), 6))
+		{
+			if (!str(t, "travel").isEmpty())
+			{
+				s.teles.add(new Tele(str(t, "travel"), str(t, "how"), str(t, "cat"), str(t, "item")));
+			}
+		}
+		return s;
+	}
+
+	static List<Run> runs(JsonElement e)
+	{
+		List<Run> out = new ArrayList<>();
+		for (JsonObject o : objects(e, 20))
+		{
+			List<String[]> patches = new ArrayList<>();
+			for (JsonObject p : objects(o.get("at"), 200))
+			{
+				patches.add(new String[]{str(p, "r"), str(p, "k")});
+			}
+			if (!str(o, "id").isEmpty() && !str(o, "name").isEmpty() && !patches.isEmpty())
+			{
+				out.add(new Run(str(o, "id"), str(o, "name"), patches));
 			}
 		}
 		return out;
@@ -320,7 +379,7 @@ final class Routines
 
 	/**
 	 * A region's line: how many are ready, or how long until the next growing one is; with neither, Growing, Diseased,
-	 * Dead, Empty or Unknown (a timer on a patch that isn't growing means nothing).
+	 * Dead, Empty or Not checked yet (a timer on a patch that isn't growing means nothing).
 	 */
 	static String summary(List<Patch> patches, long now)
 	{

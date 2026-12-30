@@ -5,6 +5,7 @@ import net.runelite.client.config.Config;
 import net.runelite.client.config.ConfigGroup;
 import net.runelite.client.config.ConfigItem;
 import net.runelite.client.config.ConfigSection;
+import net.runelite.client.config.Notification;
 
 @ConfigGroup(NibTrackerConfig.GROUP)
 public interface NibTrackerConfig extends Config
@@ -88,7 +89,7 @@ public interface NibTrackerConfig extends Config
 	@ConfigItem(
 		keyName = "routeOutline",
 		name = "Outline what to click",
-		description = "While a place from the website is being shown, outline who or what to click on the way when you get close: a boat, a cave, a ladder. It stops once you're at the boss.",
+		description = "While a place from the website is being shown, outline what to click next: your teleport and its option in the menu, a boat, a cave, a ladder, and on a farm run each patch, bird house and the seed vault. It stops once you're at the boss.",
 		position = 5
 	)
 	default boolean routeOutline()
@@ -143,6 +144,31 @@ public interface NibTrackerConfig extends Config
 
 	@ConfigItem(keyName = SENT_BANK, name = "", description = "", hidden = true)
 	default void sentBank(String id)
+	{
+	}
+
+	/* Whose tabs those are, and what was put away for the player's other accounts (see SentSetup). */
+	String SENT_ACCOUNT = "sentAccount", SENT_AWAY = "sentAway";
+
+	@ConfigItem(keyName = SENT_ACCOUNT, name = "", description = "", hidden = true)
+	default String sentAccount()
+	{
+		return "";
+	}
+
+	@ConfigItem(keyName = SENT_ACCOUNT, name = "", description = "", hidden = true)
+	default void sentAccount(String account)
+	{
+	}
+
+	@ConfigItem(keyName = SENT_AWAY, name = "", description = "", hidden = true)
+	default String sentAway()
+	{
+		return "";
+	}
+
+	@ConfigItem(keyName = SENT_AWAY, name = "", description = "", hidden = true)
+	default void sentAway(String tabs)
 	{
 	}
 
@@ -229,7 +255,7 @@ public interface NibTrackerConfig extends Config
 		return true;
 	}
 
-	@ConfigItem(keyName = "sendBank", name = "Bank and gear", description = "Bank (with its tabs), seed vault, potion storage, worn equipment, inventory and other storage of yours Nib Tracker asks for, when they change", section = sources, position = 19)
+	@ConfigItem(keyName = "sendBank", name = "Bank and gear", description = "Bank (with its tabs), seed vault, potion storage, worn equipment, inventory and other storage of yours Nib Tracker asks for, when they change, and a tome's charges when you check it", section = sources, position = 19)
 	default boolean sendBank()
 	{
 		return true;
@@ -249,7 +275,7 @@ public interface NibTrackerConfig extends Config
 
 	@ConfigSection(
 		name = "Goals",
-		description = "Your Nib Tracker goals, in the Goals side panel",
+		description = "Your Nib Tracker goals, in the side panel",
 		position = 30
 	)
 	String goals = "goals";
@@ -280,37 +306,45 @@ public interface NibTrackerConfig extends Config
 
 	enum OverlayStyle
 	{
-		/** A card: each entry with its icon, name, value, a progress bar and a line of detail (the next teleport, the task). */
+		/** A slim line each: icon, name, value and a progress bar. */
 		DETAILED,
-		/** Small boxes: icon and value only, details on hover. */
-		COMPACT
+		/** Small squares: icon and value only, details on hover. */
+		COMPACT,
+		/** The icon with a word or two beside it: Due, 3 ready. */
+		CLASSIC
 	}
 
-	@ConfigItem(keyName = "overlayStyle", name = "On-screen style", description = "Detailed shows each goal's name, progress bar and next step; Compact shows just the icon and number (hover for details)", section = goals, position = 33)
+	@ConfigItem(keyName = "overlayStyle", name = "On-screen style", description = "Compact shows a small square each, with its icon and number; Detailed shows a slim line each, with its name and progress; Classic shows its icon and a word (Due, 3 ready). Hover over any of them for more.", section = goals, position = 33)
 	default OverlayStyle overlayStyle()
 	{
-		return OverlayStyle.DETAILED;
+		return OverlayStyle.COMPACT;
 	}
 
-	@ConfigItem(keyName = "overlaySize", name = "On-screen goal size", description = "How big goals you show on the game screen are (right-click a goal in the Goals panel to show it). Hold Alt to move them.", section = goals, position = 34)
+	@ConfigItem(keyName = "overlaySize", name = "On-screen goal size", description = "How big goals you show on the game screen are (right-click a goal in the side panel to show it). Hold Alt to move them.", section = goals, position = 34)
 	default OverlaySize overlaySize()
 	{
 		return OverlaySize.SMALL;
 	}
 
-	@ConfigItem(keyName = "overlayFavouriteTitles", name = "Favourites titles on screen", description = "Show the title line (\"★ Farming favourites · 6 ready\") above each favourites box you put on the game screen", section = goals, position = 35)
-	default boolean overlayFavouriteTitles()
+	@ConfigItem(keyName = "screenTimers", name = "Farm timers on screen", description = "Also show the farm patches and runs you've put on the game screen while they're still growing, with the time left. Off, each comes back once all of it is ready.", section = goals, position = 35)
+	default boolean screenTimers()
 	{
-		return true;
+		return false;
 	}
 
-	@ConfigItem(keyName = "dailiesPanel", name = "Daily tasks in the panel", description = "List the daily tasks you've switched on in Nib Tracker, and tick them off from the Goals panel", section = goals, position = 36)
+	@ConfigItem(keyName = "runReady", name = "Farm run ready", description = "Tell you once when everything in a farm run has grown, such as your herbs, bird houses or hardwoods", section = goals, position = 35)
+	default Notification runReady()
+	{
+		return Notification.ON;
+	}
+
+	@ConfigItem(keyName = "dailiesPanel", name = "Daily tasks in the panel", description = "List the daily tasks you've switched on in Nib Tracker, and tick them off from the side panel", section = goals, position = 36)
 	default boolean dailiesPanel()
 	{
 		return true;
 	}
 
-	@ConfigItem(keyName = "farmingPanel", name = "Farming in the panel", description = "List your farm patches and bird houses by region, with time until they're ready (from RuneLite's Time Tracking, through Nib Tracker)", section = goals, position = 37)
+	@ConfigItem(keyName = "farmingPanel", name = "Farming in the panel", description = "List your farm runs and patches, with time until they're ready (from RuneLite's Time Tracking, through Nib Tracker)", section = goals, position = 37)
 	default boolean farmingPanel()
 	{
 		return true;
@@ -336,7 +370,7 @@ public interface NibTrackerConfig extends Config
 	}
 
 	// Unreleased under "farmFavouritesView" (which saved its first default, by kind); a new key so run order is the default.
-	@ConfigItem(keyName = "farmFavouritesOrder", name = "Farming favourites", description = "How Overview lists your favourite patches: by kind of patch (herbs, trees...), or in run order, one stop per place with the teleport to get there", section = goals, position = 38)
+	@ConfigItem(keyName = "farmFavouritesOrder", name = "Farming favourites", description = "How your favourites list your favourite patches: by kind of patch (herbs, trees...), or in run order, one stop per place with the teleport to get there", section = goals, position = 38)
 	default FarmFavourites farmFavouritesView()
 	{
 		return FarmFavourites.RUN_ORDER;
@@ -357,7 +391,7 @@ public interface NibTrackerConfig extends Config
 		return "";
 	}
 
-	/* The goals shown on the game screen, by id. Set from the Goals panel's right-click menu. */
+	/* The goals shown on the game screen, by id. Set from the panel's right-click menu. */
 	String PINNED_GOALS = "pinnedGoals";
 
 	@ConfigItem(keyName = PINNED_GOALS, name = "", description = "", hidden = true)

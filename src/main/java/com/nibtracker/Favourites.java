@@ -1,9 +1,7 @@
 package com.nibtracker;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -20,6 +18,8 @@ final class Favourites
 	/* The Farming tab's Special and All trees groups on the game screen. */
 	static final String SPECIAL_PIN = "farming:special";
 	static final String TREES_PIN = "farming:trees";
+	/* Saved beside the favourites, as the player's own farm runs are (see OwnRuns): the runs kept off the first page. */
+	static final String HIDDEN_RUNS = "Hidden farm runs";
 
 	private Favourites()
 	{
@@ -99,6 +99,11 @@ final class Favourites
 		return "fav:" + tab;
 	}
 
+	static String runPin(String key)
+	{
+		return "farm:run:" + key;
+	}
+
 	static String regionPin(String region)
 	{
 		return "farm:region:" + region;
@@ -125,27 +130,6 @@ final class Favourites
 			{
 				out.add(r);
 			}
-		}
-		return out;
-	}
-
-	/* The old kind-chip labels of the tree kinds, as "farming:<label>" pins used them. */
-	private static final Set<String> TREE_LABELS = new HashSet<>(Arrays.asList("Trees", "Hardwood", "Redwood"));
-
-	/**
-	 * The pins with every old tree-kind pin ("farming:Trees", "farming:kind:hardwood"...) replaced by one All trees pin,
-	 * where the first of them was. Those kinds have no chip of their own now, so their pins couldn't be taken off.
-	 */
-	static Set<String> migrateTreePins(Set<String> pins)
-	{
-		Set<String> out = new LinkedHashSet<>();
-		String kindPrefix = kindPin("");
-		for (String pin : pins)
-		{
-			boolean tree = pin.startsWith(kindPrefix) ? FarmGroups.tree(pin.substring(kindPrefix.length()))
-				: !pin.equals(SPECIAL_PIN) && !pin.equals(TREES_PIN) && isLegacyKindPin(pin)
-					&& TREE_LABELS.contains(pin.substring("farming:".length()));
-			out.add(tree ? TREES_PIN : pin);
 		}
 		return out;
 	}

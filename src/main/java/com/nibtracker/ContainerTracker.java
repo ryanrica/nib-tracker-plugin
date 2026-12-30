@@ -231,7 +231,7 @@ class ContainerTracker
 			JsonObject o = new JsonObject();
 			o.addProperty("slot", slot);
 			o.addProperty("id", id);
-			o.addProperty("name", itemManager.getItemComposition(id).getName());
+			o.addProperty("name", itemManager.getItemComposition(id).getMembersName());
 			o.addProperty("quantity", it.getQuantity());
 			if (tabSizes.length > 0)
 			{
@@ -266,7 +266,7 @@ class ContainerTracker
 				int id = byDose.getIntValue(max);
 				JsonObject o = new JsonObject();
 				o.addProperty("id", id);
-				o.addProperty("name", itemManager.getItemComposition(id).getName());
+				o.addProperty("name", itemManager.getItemComposition(id).getMembersName());
 				o.addProperty("quantity", (doses + max - 1) / max);
 				out.add(o);
 			}

@@ -16,48 +16,63 @@ planner character it should sync into (or makes a new one).
 
 ## Goals in game
 
-Click the **Nib Tracker goals** button (the Nib Tracker logo) on RuneLite's sidebar to see the goals you set in Nib
-Tracker for the character you're logged in on, grouped into skills, quests, bosses, collection log, items, achievement
-diaries and combat achievements (click a heading to fold it away). Each goal shows how far along it is, with a gold
-bar that turns green when it's done, and what's left ("88,113 XP left", "288 kills left"). Hover over a goal, or reach
-it with Tab, to see its ★ and ▣; Enter opens it and Shift+F10 opens its menu.
+Click the Nib Tracker logo on RuneLite's sidebar. The first page says what to do next for the character you're logged in on:
 
-Goals made of parts are folded into one row: "Base 80 in every skill" shows your overall progress and how many skills
-are done, and "Show parts" in its row opens each skill under it (the same for a quest cape and its quests). Long sections show the first
-few goals with "Show more", and finished goals move to a Completed section at the bottom.
+- **Four numbers**: patches ready, daily tasks due, how far along your goals are, and your bingo board. Click one to open its
+  page, and the arrow by a page's name to come back.
+- **One bright card**: the route or farm run you're on, with the step to do now. With neither, it's the step you're on in a
+  path you follow, else the farm run that's ready, or your daily tasks. On a farm run sent from the website, what you still
+  have to bring and where it is, and every stop with the ones you've done, are under it.
+- **Farm runs**: your patches as the runs they're done in (herbs with the allotments and flowers beside them, trees, bird
+  houses...), ready ones first and then the soonest. Click one to see its places under it, in the order to do them. **Choose**
+  picks which runs show here (or open one and press **Hide run**), and the number at the top counts only those.
+- **Start run** shows the way, stop by stop, leaving out what's still growing. **Set up a run** puts any patches together as one
+  run: only three herbs, or trees and bird houses. It gets one route: saplings and bird houses go first, as they take the most
+  room in your bag, and places close together are done one after the other. The runs you save on the website are listed too, and
+  starting one also makes its gear a bank tab.
+- **Working on**: the goals you last got further with, latest first. Your current Slayer task is one of them.
 
-A Slayer level or XP goal shows your current task under it: the monster, kills left and a bar for how much of the task
-is done.
+While the mouse is over the panel nothing changes places, so a click never lands on something that just moved in.
 
-Below your goals, **Daily tasks** lists the daily tasks you've switched on in Nib Tracker (due ones first, then how long
-until each resets); right-click one to mark it done. **Farming** lists your patches and bird houses by region, soonest
-first, with a timer for each; click a region to open it, and right-click to choose which regions to show. Both can be
-folded away, or turned off under **Goals** in the plugin settings. Farm timers come from RuneLite's Time Tracking plugin
-through Nib Tracker, so new plantings show up once the Nib Tracker site has caught up.
+**Goals** lists them all, with a button for each kind along the top: favourites, skills, quests and achievement diaries,
+bosses, collection log and combat achievements. Quests can be narrowed by whether you've started them, and diaries and combat
+achievements by tier. Each goal shows what's left ("88,113 XP left", "288 kills left") over a bar that turns green when it's
+done, and finished goals sit under Completed at the bottom. Goals made of parts are folded into one row: "Base 80 in every
+skill" shows your overall progress, and "Show parts" opens each skill under it. Hover over a goal, or reach it with Tab, to see
+its ★ (favourite) and ▣ (show on the game screen); Enter opens it and Shift+F10 opens its menu.
 
-The icons along the top of the panel switch between the **Overview** (everything) and one kind at a time: skills,
-quests and achievement diaries (one tab, each under its own heading), bingo, farming, combat achievements, collection log and daily tasks. Each has its
-own filters: combat achievements and diaries by tier, quests by whether you've started them, daily tasks by due or done,
-and farming by kind of patch (herbs, trees, fruit trees, Hespori and every other kind you have a timer on), ready ones
-first, each saying where it is and the teleport to use. **Run order** lists your favourite patches as one farm run over
-every kind at once: a card per place, in the order Nib Tracker's farm run planner works out with your bank, with the
-teleport to use there and what's ready (a favourite Farming Guild contract sits at the bottom of the Farming Guild's
-card). Under **Goals** in the plugin settings, **Farming favourites** shows Overview's favourite patches in run order
-(the default) or by kind, and **Teleports to skip** (Book of the dead, say, when it's out of charges) makes each stop use
-its next best teleport instead.
+**Daily tasks** lists the ones you've switched on in Nib Tracker, due ones first, then how long until each resets. Right-click
+one to mark it done. **Farming** opens on your farm runs, made here or on the website: each opens to a card per place, in
+order, with the teleport to use there and what's ready. **Set up a run** makes a new one: press the kinds of patch you want,
+take out any places, and save. Set a run up on the website to bring your gear with it. **Patches** lists your patches and bird
+houses by region, soonest first, with a picture for each kind to see only those, where they are and the teleport to use. A
+patch's ★ opens everything it can be added to: your favourites, the game screen and each of your runs. Farm timers come from
+RuneLite's Time Tracking plugin, which knows a patch once you've been near it; a run can have the others in it too.
+Both can be turned off under **Goals** in the plugin settings, where **Teleports to skip** (Book of the dead, say, when it's out
+of charges) makes each stop use its next best teleport instead.
 
-Overview's sections start as Farming, Daily tasks, Combat achievements, Quests, Collection log, Skills, then the rest.
-Drag a section's heading onto another to move it there, or right-click a heading for Move up, Move down and Reset order
-(a tip at the top of Overview says so until you hide it). Each heading has the same icon as its tab.
+**Bingo** shows each live board (3x3 to 5x5) from your Nib Tracker groups as a small grid of its tiles' pictures: done tiles
+are outlined with a tick, the rest dimmed. Hover over a tile for what it asks; click to open that board in Nib Tracker.
 
-The **Bingo** tab shows each live board (3x3 to 5x5) from your Nib Tracker groups as a small grid of its tiles' pictures: done tiles in gold with a tick, the rest dimmed. Hover a tile for what it asks; click to open that board in Nib Tracker. With no live board, it links to Bingo on the site.
+**Favourites** (the ★ on the Goals page) gathers everything you've starred, on any page. Drag a section's heading onto another
+to move it there, or right-click a heading for Move up, Move down and Reset order. **Farming favourites** in the settings shows
+your favourite patches in run order (the default) or by kind.
 
-To keep an eye on a goal while you play, right-click it in the panel and choose **Show on game screen**. Daily tasks,
-farming, or one kind of patch (just herbs, say) can go on screen the same way. The on-screen card shows each with its
-icon, name, value ("82/83", "2 ready"), a progress bar and a line on what's next (the XP left, a combat achievement's
-task, the herb run's teleports in order); hover for everything. Choose **Compact** under **Goals** in the plugin settings
-for just icons and numbers, and turn off **Favourites titles on screen** to drop the title line above favourites boxes. Finished goals, and daily tasks once they're all done, leave the screen by themselves, so you
-can leave it on. Hold Alt to move it, and pick the size in the settings too. Right-click again to take something off.
+### On the game screen
+
+To keep an eye on something while you play, right-click it in the panel and choose **Show on game screen**: a goal, a daily
+task, a patch or a whole kind of patch. **On-screen style** in the settings picks how it looks:
+
+- **Compact** (the default): a small square each, its picture over a number, such as kills left, patches ready, or how many of a
+  daily item you can claim.
+- **Detailed**: a slim line each, with its name, its number and a progress bar.
+- **Classic**: its picture with a word or two beside it, such as Due or 3 ready.
+
+A route or a farm run follows the same setting: the step to do now on one line, or (Detailed) that with the place, what comes after and how
+far along you are. Hover over anything for the rest. Finished goals, and daily tasks once they're done, leave the screen by
+themselves. Hold Alt to move it, and pick the size in the settings. Favourite patches show as one for each
+kind, such as herbs, once they're ready; **Farm timers on screen** in the settings shows the ones still growing too. When every patch of a
+run is ready again you get one notification. Right-click something in the panel again to take it off.
 
 Finished daily tasks get the same pop-up and chat message as goals.
 
@@ -102,18 +117,27 @@ Tracker** on). Then press **Send to RuneLite** in Nib Tracker and click back int
   Vorkath". Everything is gone after that: a route ends at the way in to a boss, never inside the fight.
 - **A farm run** shows its stops one at a time in the same box: "Catherby, 1 of 6 done", the teleport and the way to the patch, then
   what to pick and plant there and which stop comes next. It goes on by itself once every patch there is growing again (from
-  RuneLite's own Time Tracking plugin, so keep that on), or when you teleport away. Go to the stops in any order you like: one done
-  early counts, and the box goes back to the first still to do. A stop you leave without touching its patches isn't counted, and comes once more at the end.
+  RuneLite's own Time Tracking plugin, so keep that on). It follows where you are: go near any stop of the run and that's the
+  one to do, and a place you leave with something undone, such as the last bird house, comes round again until it's done or you
+  press **Next stop**. What to click next is outlined: the teleport in your bag and its option, the magic mushtree and the place in its
+  menu, each bird house, the seed vault and the way in to Hespori. What's in your bank or the Farming Guild's seed vault comes first, so you don't set off without your saplings.
   When you sent several runs in one, such as herbs and then trees, the box names and counts the one you're on, and the chat says when the next one starts.
   Shift and right-click the box for **Next stop** or **Clear**. A restart of RuneLite within half an hour of sending carries on where you were.
 - **A gear setup** becomes a tag tab in your bank, through RuneLite's own **Bank Tags** plugin, and opens the next time your
   bank is open. It has the boss's name, with its pet as the picture. **Bank tag tabs** picks between one tab that each new
   setup replaces and a tab for each boss. They're ordinary tag tabs: change, rename or delete them as you like. Your other
   tabs aren't touched: if you already have one called "vorkath", ours is "vorkath nib".
+  RuneLite shows the same tag tabs on every account, so the plugin lists only the ones you sent while playing the account you're
+  on. The others are back when you log in to theirs, and all of them if you turn the plugin off.
+- **A path to a goal**, such as Desert Treasure II with everything it takes, shows one step at a time on the panel's first page:
+  a quest, a level, a diary or an item, with what to do. **Show the way** leads to where a quest starts, and **Guide** opens the item in Not
+  Enough Runes if you have that plugin, and otherwise a page. When a step is done, the next one takes its place, and an item counts once you've
+  opened your bank. With Quest Helper on, its own steps open as you start a quest. Each character keeps its own path.
 - **Your whole bank**, laid out on the website, becomes a few tag tabs in the same way, such as "most used", "gear" and
   "supplies", and opens on the first. Sending it again replaces those tabs only. Tag tabs never move anything in your real bank.
 
-The Goals panel lists what you sent, with **Check now**, **Clear** for the route or farm run and **Show in bank** for the setup and the bank.
+The panel's first page shows what you sent, with **Clear** for the route or farm run and **Show in bank** for the setup and
+the bank. The round arrow at the top looks for something you just sent.
 
 ## What is sent
 
@@ -133,7 +157,8 @@ Only your own character's data, and only while **Sync to Nib Tracker** is on. Ea
 - **Play sessions and deaths**: when you log in and out, and the area you die in
 - **Slayer**: your task, its progress, points and streak
 - **Bank and gear**: bank (with its tabs), seed vault, potion storage, worn equipment, inventory, and other storage of
-  yours that Nib Tracker asks for (looting bag, seed box, tackle box, huntsman's kit, group storage, boat cargo holds), when they change
+  yours that Nib Tracker asks for (looting bag, seed box, tackle box, huntsman's kit, group storage, boat cargo holds), when they change,
+  and how many charges a tome holds when you check or charge it
 - **Grand Exchange**: offers placed, filled, cancelled and collected
 - **Farming timers**: patches and bird houses, as RuneLite's Time Tracking plugin records them
 - **Bingo screenshots** (off unless you turn it on): when you get an item that's on one of your groups' live bingo drop
@@ -145,8 +170,8 @@ made from your account hash, so name changes and league profiles are kept apart.
 With **Routes and bank tags from the website** on, the plugin also asks Nib Tracker for what you sent: when the answer to
 something it sent anyway says a send is waiting, when you click into RuneLite (at most once every 10 seconds), log in, switch
 this on or press **Check now**, and when you move the mouse or type again after a break and Nib Tracker has answered nothing
-for over a minute. That request holds only your plugin key and which sends it already has, and nothing
-about your character or where it is.
+for over a minute. That request holds your plugin key, which character is playing (so gear for one doesn't land in another's
+bank) and which sends it already has, and nothing about where it is.
 
 It goes to Nib Tracker's site (nibtracker.com), screenshots included, linked to your
 Nib Tracker account by the plugin key. Revoke the key on the Account page at any time. See Nib Tracker's
@@ -154,10 +179,10 @@ Nib Tracker account by the plugin key. Revoke the key on the Account page at any
 
 ## What it receives
 
-Plain data only: what the Goals panel shows (your goals, daily tasks, farm run order and bingo boards), which of the
+Plain data only: what the panel shows (your goals, daily tasks, farm run order and bingo boards), which of the
 sources above the server wants, a short notice when there's one (picked from a fixed list in the plugin), and a list of
 your own game values and storage to report as they change (under the switches above), and, if you turn it on, the last
-place, gear setup and bank layout you sent from the website (names with map coordinates or item ids). Game messages are only read with
+place, gear setup, bank layout and path you sent from the website (names with map coordinates or item ids). Game messages are only read with
 the patterns built into the plugin. The plugin never downloads or runs code. Clicking a goal opens a page in your web browser (Nib Tracker or the OSRS Wiki); nothing opens on its own.
 
 This plugin submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers.

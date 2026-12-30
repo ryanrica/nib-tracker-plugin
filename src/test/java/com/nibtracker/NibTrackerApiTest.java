@@ -49,7 +49,7 @@ public class NibTrackerApiTest
 	}
 
 	@Test
-	public void asksForWhatWasSentWithOnlyTheKeyAndWhatItHas() throws Exception
+	public void asksForWhatWasSentWithWhoIsPlayingAndWhatItHas() throws Exception
 	{
 		String[] seen = new String[2];
 		OkHttpClient http = new OkHttpClient.Builder().addInterceptor(chain -> {
@@ -60,10 +60,10 @@ public class NibTrackerApiTest
 			return reply(chain.request(), 200, "{\"ok\":true,\"sends\":[]}");
 		}).build();
 		CompletableFuture<JsonObject> done = new CompletableFuture<>();
-		new NibTrackerApi(http, new Gson()).sent("btk_test", java.util.Arrays.asList("a", "b"), done::complete);
+		new NibTrackerApi(http, new Gson()).sent("btk_test", new Gson().fromJson("{\"rsn\":\"Zezima\"}", JsonObject.class), java.util.Arrays.asList("a", "b"), "Iron Nib/r1", done::complete);
 		assertEquals("true", done.get(5, TimeUnit.SECONDS).get("ok").getAsString());
 		assertEquals("https://nibtracker.com/api/plugin/v1/sent", seen[0]);
-		assertEquals("{\"have\":[\"a\",\"b\"]}", seen[1]);
+		assertEquals("{\"who\":{\"rsn\":\"Zezima\"},\"have\":[\"a\",\"b\"],\"run\":\"Iron Nib/r1\"}", seen[1]);
 	}
 
 	@Test

@@ -213,4 +213,27 @@ public class DailySignalsTest
 		assertEquals(ItemID.BATTLESTAFF, DailySignals.icon(labelled("Battlestaff run")));
 		assertEquals(ItemID.NZONE_HERBBOX, DailySignals.icon(labelled("Nightmare Zone boxes")));
 	}
+
+	@Test
+	public void howManyADailyGivesFollowsTheDiaryDone()
+	{
+		assertEquals(0, DailySignals.amount(daily("a", "zaff_staves"), NONE));
+		Map<Integer, Integer> done = new HashMap<>();
+		done.put(VarbitID.VARROCK_DIARY_EASY_COMPLETE, 1);
+		done.put(VarbitID.VARROCK_DIARY_MEDIUM_COMPLETE, 1);
+		assertEquals(30, DailySignals.amount(daily("a", "zaff_staves"), vars(done)));
+		done.put(VarbitID.VARROCK_DIARY_HARD_COMPLETE, 1);
+		assertEquals(60, DailySignals.amount(daily("a", "zaff_staves"), vars(done)));
+		assertEquals(0, DailySignals.amount(daily("b", "robin_slime"), vars(done)));
+	}
+
+	@Test
+	public void theSameForEveryoneOrNotCounted()
+	{
+		assertEquals(84, DailySignals.amount(daily("a", "bert_sand"), NONE));
+		assertEquals(15, DailySignals.amount(daily("a", "nmz_herb_boxes"), NONE));
+		assertEquals(30, DailySignals.amount(daily("a", "explorers_ring"), NONE));
+		assertEquals(0, DailySignals.amount(daily("a", DailySignals.TEARS), NONE));
+		assertEquals(0, DailySignals.amount(daily("my own task", ""), NONE));
+	}
 }

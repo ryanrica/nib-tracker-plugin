@@ -112,4 +112,24 @@ public class ChatParserTest
 		assertNull(ChatParser.parse("Welcome to Old School RuneScape."));
 		assertNull(ChatParser.parse(""));
 	}
+
+	@Test
+	public void tomeCharges()
+	{
+		ChatParser.Parsed p = ChatParser.parse("Your tome has been charged with Burnt Pages. It currently holds 11,194 charges.");
+		assertEquals("item_charges", p.type);
+		assertEquals("Tome of Fire", p.data.get("item").getAsString());
+		assertEquals("burnt", p.data.get("page").getAsString());
+		assertEquals(11194, p.data.get("charges").getAsInt());
+
+		p = ChatParser.parse("Your tome has been charged with Searing Pages. It currently holds one charge.");
+		assertEquals("Tome of Fire", p.data.get("item").getAsString());
+		assertEquals("searing", p.data.get("page").getAsString());
+		assertEquals(1, p.data.get("charges").getAsInt());
+
+		assertEquals("Tome of Water", ChatParser.parse("Your tome has been charged with Soaked Pages. It currently holds 960 charges.").data.get("item").getAsString());
+		assertEquals("Tome of Earth", ChatParser.parse("Your tome has been charged with Soiled Pages. It currently holds 1,000 charges.").data.get("item").getAsString());
+		// Nothing says which tome this is.
+		assertNull(ChatParser.parse("You remove 2 pages from the book. Your tome currently holds 6,799 charges."));
+	}
 }

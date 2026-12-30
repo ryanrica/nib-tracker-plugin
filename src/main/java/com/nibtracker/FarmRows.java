@@ -10,10 +10,15 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** What a farm patch row says, and the Farming tab picker's ticking and saving. Pure, so it can be tested. */
 final class FarmRows
 {
+	/* RuneLite only knows a patch once the player has been near it. */
+	static final String UNSEEN = "Not checked yet";
+
 	private FarmRows()
 	{
 	}
@@ -87,7 +92,7 @@ final class FarmRows
 		return all == 0 ? 0 : (double) ps.stream().filter(p -> ready(p, now)).count() / all;
 	}
 
-	/** What a group says when nothing is ready or timed: Growing, or else Diseased, Dead, Empty or Unknown. */
+	/** What a group says when nothing is ready or timed: Growing, or else Diseased, Dead, Empty or Not checked yet. */
 	static String idle(List<Routines.Patch> ps)
 	{
 		if (anyGrowing(ps))
@@ -101,10 +106,10 @@ final class FarmRows
 				return Character.toUpperCase(state.charAt(0)) + state.substring(1);
 			}
 		}
-		return "Unknown";
+		return UNSEEN;
 	}
 
-	/** The row's value: Diseased, Dead, Ready, Empty, Unknown, the time left, or Growing when there's no timer. */
+	/** The row's value: Diseased, Dead, Ready, Empty, Not checked yet, the time left, or Growing when there's no timer. */
 	static String status(Routines.Patch p, long now)
 	{
 		if ("diseased".equals(p.state))
@@ -125,19 +130,15 @@ final class FarmRows
 		}
 		if ("unknown".equals(p.state))
 		{
-			return "Unknown";
+			return UNSEEN;
 		}
 		return p.readyAt > now ? Routines.left(p.readyAt - now) : "Growing";
 	}
 
-	/** The row's title: the crop, "Unknown" for an unknown patch, or the kind (Herbs) when nothing is planted. */
+	/** The row's title: the crop, or the kind (Herbs) when nothing is planted or RuneLite hasn't seen it. */
 	static String title(Routines.Patch p)
 	{
-		if ("unknown".equals(p.state))
-		{
-			return "Unknown";
-		}
-		if (p.crop != null && !p.crop.trim().isEmpty())
+		if (!"unknown".equals(p.state) && p.crop != null && !p.crop.trim().isEmpty())
 		{
 			return p.crop;
 		}
@@ -202,7 +203,7 @@ final class FarmRows
 	}
 
 	/**
-	 * The hidden regions after the All patches picker: the offered regions left unticked, plus regions hidden before that
+	 * The hidden regions after the place picker: the offered regions left unticked, plus regions hidden before that
 	 * have no timers now (they weren't offered, so they stay as they were).
 	 */
 	static Set<String> hiddenAfter(Collection<String> offered, Collection<String> hiddenBefore, Set<String> shown)
@@ -291,6 +292,13 @@ final class FarmRows
 		return out;
 	}
 
+	/** The player's patches, then every other one there is. */
+	static List<Routines.Patch> every(List<Routines.Patch> farm, List<Routines.Patch> all)
+	{
+		Set<String> mine = farm.stream().map(Routines.Patch::id).collect(Collectors.toSet());
+		return Stream.concat(farm.stream(), all.stream().filter(p -> !mine.contains(p.id()))).collect(Collectors.toList());
+	}
+
 	/** The teleports the player won't use (Book of the dead when it's out of charges), from the setting: one per line or comma. */
 	static List<String> excluded(String setting)
 	{
@@ -349,17 +357,29 @@ final class FarmRows
 		{
 			Routines.Stop s = stops.get(p.stop);
 			Routines.Tele t = s == null || p.travel.isEmpty() || !excluded(p.travel, excluded) ? null : pick(s, excluded);
-			if (t != null)
-			{
-				p = copy(p);
-				p.travel = t.travel;
-				p.travelHow = t.how;
-				p.travelCat = t.cat;
-				p.travelItem = t.item;
-			}
-			out.add(p);
+			out.add(t == null ? p : by(p, t));
 		}
 		return out;
+	}
+
+	/** The patches RuneLite has nothing on with the way to each, where the website sent one. */
+	static List<Routines.Patch> travels(List<Routines.Patch> all, Map<String, Routines.Stop> unseen, List<String> excluded)
+	{
+		return all.stream().map(p -> {
+			Routines.Stop s = unseen.get(p.region + "|" + p.kind);
+			Routines.Tele t = s == null ? null : pick(s, excluded);
+			return t == null ? p : by(p, t);
+		}).collect(Collectors.toList());
+	}
+
+	private static Routines.Patch by(Routines.Patch p, Routines.Tele t)
+	{
+		Routines.Patch c = copy(p);
+		c.travel = t.travel;
+		c.travelHow = t.how;
+		c.travelCat = t.cat;
+		c.travelItem = t.item;
+		return c;
 	}
 
 	/** A copy, so merging leaves the rows it was given as they were. */

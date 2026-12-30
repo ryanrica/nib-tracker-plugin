@@ -108,12 +108,13 @@ public class SentRunTest
 	}
 
 	@Test
-	public void aTeleportAwayAfterBeingThereGoesOnWhateverIsLeft()
+	public void aTeleportAwayAfterBeingThereGoesOnAndTheRestComesLater()
 	{
 		patch("Catherby", "herb", "ready");
 		stand(CATHERBY, 6);
 		stand(CLOAK, 1);
 		assertEquals(1, run.at());
+		assertEquals("a1:300", run.saved());
 	}
 
 	@Test
@@ -151,6 +152,24 @@ public class SentRunTest
 			r.tick(meadow, meadow, farm, NOW);
 		}
 		assertEquals(1, r.at());
+	}
+
+	@Test
+	public void aRunOfOnlySomeBirdHousesWaitsForThoseAlone()
+	{
+		SentRun r = new SentRun("", "Bird houses", Collections.singletonList(new SentRun.Stop("Mushroom Meadow", FALADOR, null, Collections.singletonList("2 bird houses"),
+			Collections.singletonList(new String[]{"Fossil Island", "birdhouse", "Meadow North", "Meadow South"}), null)));
+		farm.clear();
+		for (String name : Arrays.asList("Meadow North", "Valley North", "Meadow South"))
+		{
+			r.trim(farm, NOW);
+			assertFalse(name, r.over());
+			Routines.Patch p = new Routines.Patch("Fossil Island", name, "", "", 0, NOW + 1, false);
+			p.kind = "birdhouse";
+			farm.add(p);
+		}
+		r.trim(farm, NOW);
+		assertTrue(r.over());
 	}
 
 	@Test
@@ -214,7 +233,7 @@ public class SentRunTest
 	}
 
 	@Test
-	public void aStopLeftAsItWasComesBackOnceAfterTheOthers()
+	public void aStopLeftAsItWasComesBackUntilItsDoneOrSkipped()
 	{
 		patch("Catherby", "herb", "ready");
 		patch("Ardougne", "herb", "ready");
@@ -229,21 +248,194 @@ public class SentRunTest
 		assertEquals("Last stop", run.after());
 		stand(CATHERBY, 10);
 		stand(new WorldPoint(3200, 3200, 0), 1);
+		assertEquals("Catherby", run.stop().name);
+		assertFalse(run.there());
+		run.skip();
 		assertTrue(run.over());
 		assertEquals("a1:222", run.saved());
 	}
 
 	@Test
-	public void pickingWithoutPlantingCountsAsDone()
+	public void fruitPickedOffATreeThatStaysCountsAsDoneButAHerbPickedDoesNot()
+	{
+		for (String kind : Arrays.asList("fruit_tree", "herb"))
+		{
+			farm.clear();
+			was = null;
+			SentRun r = new SentRun("d", "Run", Arrays.asList(stop("Catherby", CATHERBY, CAMELOT, kind, "Pick"), stop("Ardougne", ARDOUGNE, CLOAK, "herb", "Pick")));
+			patch("Catherby", kind, "ready");
+			farm.get(0).progress = 1;
+			walk(r, CATHERBY, 10);
+			farm.get(0).progress = 0;
+			walk(r, CATHERBY, 2);
+			walk(r, CLOAK, 1);
+			assertEquals("Ardougne", r.stop().name);
+			assertEquals(kind, kind.equals("herb") ? "0 of 2 done" : "1 of 2 done", r.count());
+		}
+	}
+
+	private void walk(SentRun r, WorldPoint at, int ticks)
+	{
+		for (int i = 0; i < ticks; i++)
+		{
+			r.tick(at, was, farm, NOW);
+			was = at;
+		}
+	}
+
+	private static final WorldPoint HARDWOODS = new WorldPoint(3706, 3836, 0), BY_VALLEY = new WorldPoint(3765, 3757, 0), BY_MEADOW = new WorldPoint(3679, 3815, 0),
+		MEADOW_TREE = new WorldPoint(3676, 3871, 0), PENDANT = new WorldPoint(3763, 3869, 1), BY_NORTH = new WorldPoint(3677, 3882, 0), AFAR = new WorldPoint(3200, 3200, 0);
+
+	/* A herb, then what's on Fossil Island, as the website sends it. */
+	private SentRun island()
+	{
+		RouteSteps.Way pendant = new RouteSteps.Way("Digsite pendant: Fossil Island", PENDANT, Collections.singletonList("Run"));
+		for (int i = 0; i < 3; i++)
+		{
+			add("Fossil Island", "hardwood", "ready");
+		}
+		for (String house : Arrays.asList("Verdant Valley (Northeast)", "Verdant Valley (Southwest)", "Mushroom Meadow (North)", "Mushroom Meadow (South)"))
+		{
+			house(house, 0);
+		}
+		return new SentRun("i", "My run", SentRun.split(Arrays.asList(
+			stop("Catherby", CATHERBY, CAMELOT, "herb", "Herb: pick"),
+			new SentRun.Stop("Fossil Island", BY_VALLEY, pendant, Collections.singletonList("4 bird houses: empty and refill"), Collections.singletonList(new String[]{"Fossil Island", "birdhouse"}), null),
+			new SentRun.Stop("Fossil Island", HARDWOODS, pendant, Collections.singletonList("3 hardwoods: check, clear, then plant mahogany"), Collections.singletonList(new String[]{"Fossil Island", "hardwood"}), null))));
+	}
+
+	private void house(String name, long due)
+	{
+		farm.removeIf(p -> p.name.equals(name));
+		Routines.Patch p = new Routines.Patch("Fossil Island", name, "", "", 0, due, due == 0);
+		p.kind = "birdhouse";
+		p.state = due == 0 ? "ready" : "growing";
+		farm.add(p);
+	}
+
+	@Test
+	public void theHardwoodsArentSkippedByGoingPastThemOnTheIsland()
+	{
+		SentRun r = island();
+		assertEquals(5, r.stops.size());
+		walk(r, PENDANT, 3); // early, before the herb
+		assertEquals("Verdant Valley", r.stop().name);
+		assertEquals("Take the Magic Mushtree to Verdant Valley", r.way(PENDANT).name);
+		walk(r, MEADOW_TREE, 1); // the mushtree they fancied, not the one that was next
+		assertEquals("Mushroom Meadow (north)", r.stop().name);
+		walk(r, HARDWOODS, 10);
+		assertEquals("Fossil Island", r.stop().name);
+		walk(r, BY_VALLEY, 8);
+		assertEquals("Verdant Valley", r.stop().name);
+		walk(r, AFAR, 1); // no saplings with them
+		assertEquals("0 of 5 done", r.count());
+		assertEquals("Catherby", r.stop().name);
+		walk(r, HARDWOODS, 6);
+		assertEquals("Fossil Island", r.stop().name);
+		farm.removeIf(p -> p.kind.equals("hardwood"));
+		for (int i = 0; i < 3; i++)
+		{
+			add("Fossil Island", "hardwood", "growing");
+		}
+		walk(r, HARDWOODS, 4);
+		assertEquals("1 of 5 done", r.count());
+		assertEquals("Mushroom Meadow (south)", r.stop().name); // the nearest thing left, not the herb across the sea
+		assertNull(r.way(HARDWOODS)); // close enough to walk
+	}
+
+	@Test
+	public void theLastBirdHouseIsAskedForUntilItsBuilt()
+	{
+		SentRun r = island();
+		walk(r, PENDANT, 1);
+		walk(r, BY_VALLEY, 6);
+		house("Verdant Valley (Northeast)", NOW + 1);
+		walk(r, BY_VALLEY, 1);
+		assertEquals("2 bird houses: empty and refill (1 left) (now)", text(r).get(0));
+		house("Verdant Valley (Southwest)", NOW + 1);
+		walk(r, BY_VALLEY, 4);
+		assertEquals("Mushroom Meadow (north)", r.stop().name);
+		assertEquals("Take the Magic Mushtree to Mushroom Meadow", r.way(BY_VALLEY).name);
+		assertEquals("Mushroom Meadow", r.way(BY_VALLEY).clicks.get(0).pick);
+		walk(r, MEADOW_TREE, 1);
+		assertNull(r.way(MEADOW_TREE));
+		walk(r, BY_NORTH, 6);
+		house("Mushroom Meadow (North)", NOW + 1);
+		walk(r, BY_NORTH, 4);
+		walk(r, AFAR, 1);
+		assertEquals("2 of 5 done", r.count());
+		walk(r, CATHERBY, 6);
+		patch("Catherby", "herb", "growing");
+		walk(r, CATHERBY, 4);
+		walk(r, PENDANT, 1);
+		walk(r, BY_MEADOW, 6);
+		assertEquals("Bird house: empty and refill (now)", text(r).get(0));
+	}
+
+	@Test
+	public void theWayToTheIslandNamesTheMushtreeToTake()
+	{
+		SentRun r = island();
+		walk(r, CATHERBY, 6);
+		patch("Catherby", "herb", "growing");
+		walk(r, CATHERBY, 4);
+		assertEquals("Verdant Valley", r.stop().name);
+		assertEquals("Digsite pendant: Fossil Island", r.way(CATHERBY).name);
+		assertEquals("[Take the Magic Mushtree to Verdant Valley]", r.way(CATHERBY).steps.toString());
+	}
+
+	@Test
+	public void leavingAPlaceUndoneGoesToWhatIsNearOrBackToTheOrder()
 	{
 		patch("Catherby", "herb", "ready");
-		farm.get(0).progress = 1;
-		stand(CATHERBY, 10);
-		farm.get(0).progress = 0; // fruit picked, the tree stays
-		stand(CATHERBY, 2);
-		stand(CLOAK, 1);
+		stand(new WorldPoint(3040, 3300, 0), 1); // near Falador's, which is last
+		assertEquals("Falador", run.stop().name);
+		stand(new WorldPoint(3300, 3200, 0), 1);
+		assertEquals("Catherby", run.stop().name);
+		stand(new WorldPoint(2690, 3380, 0), 1);
 		assertEquals("Ardougne", run.stop().name);
-		assertEquals("1 of 3 done", run.count());
+	}
+
+	@Test
+	public void goesToTheSeedVaultFirstForWhatIsntInTheBank()
+	{
+		SentRun r = island();
+		int turn = r.turn();
+		r.bring(Collections.singletonList("Mahogany sapling"), "Bank first: take spade", "Take 3 mahogany saplings");
+		assertTrue(r.turn() != turn);
+		assertEquals("Seed vault", r.stop().name);
+		assertEquals(Arrays.asList("Bank first: take spade (now)", "Teleport: X", "Take 3 mahogany saplings"), text(r));
+		assertEquals("Next: Catherby", r.after());
+		assertEquals("Seed vault", r.rows().get(0).name);
+		assertTrue(r.rows().get(0).now && !r.rows().get(1).now);
+		walk(r, r.stop().place, 1);
+		assertTrue(r.there());
+		r.bring(Collections.singletonList("Mahogany sapling"), null, "Take 3 mahogany saplings");
+		assertEquals(Collections.singletonList("Take 3 mahogany saplings (now)"), text(r));
+		walk(r, PENDANT, 1); // off without them
+		walk(r, HARDWOODS, 1);
+		assertEquals("Fossil Island", r.stop().name);
+		assertEquals("Not with you: mahogany sapling (now)", text(r).get(0));
+		walk(r, AFAR, 1);
+		assertEquals("Seed vault", r.stop().name);
+		r.skip();
+		assertFalse("Seed vault".equals(r.stop().name));
+		r.bring(Collections.singletonList("Mahogany sapling"), null, "Take 3 mahogany saplings");
+		assertFalse("Seed vault".equals(r.stop().name));
+	}
+
+	@Test
+	public void theListShowsWhatIsDoneAndWhereTheyAre()
+	{
+		patch("Catherby", "herb", "ready");
+		patch("Ardougne", "herb", "ready");
+		stand(CATHERBY, 6);
+		patch("Catherby", "herb", "growing");
+		stand(CATHERBY, 4);
+		run.skip();
+		assertEquals(Arrays.asList("Catherby done", "Ardougne skipped", "Falador now"), run.rows().stream()
+			.map(x -> x.name + (x.done ? " done" : "") + (x.skipped ? " skipped" : "") + (x.now ? " now" : "")).collect(Collectors.toList()));
+		assertEquals("Catherby teleport. Herb: pick, then plant ranarr", run.rows().get(0).todo);
 	}
 
 	@Test
@@ -281,12 +473,13 @@ public class SentRunTest
 			stop("Falador", FALADOR, null, "tree", "Tree: check", "Tree run")));
 	}
 
+	private static final List<RouteSteps.Line> PICK = Collections.singletonList(new RouteSteps.Line("Pick", false, true));
+
 	@Test
 	public void saysOnceWhenAPartIsDone()
 	{
 		SentRun r = herbsThenTrees();
-		assertEquals("Herb run", r.title());
-		assertEquals("0 of 2 done", r.partCount());
+		assertEquals("RouteProgress(run=Herb run, place=Catherby, step=Pick, done=0, total=2)", r.progress(PICK).toString());
 		assertEquals("0 of 3 done", r.count());
 		r.skip();
 		assertNull(r.partDone());
@@ -294,8 +487,7 @@ public class SentRunTest
 		r.skip();
 		assertEquals("Herb run done. Next: Tree run, Falador.", r.partDone());
 		assertNull(r.partDone());
-		assertEquals("Tree run", r.title());
-		assertEquals("0 of 1 done", r.partCount());
+		assertEquals("RouteProgress(run=Tree run, place=Falador, step=Pick, done=0, total=1)", r.progress(PICK).toString());
 		SentRun again = herbsThenTrees();
 		again.resume(r.saved());
 		assertNull(again.partDone());
@@ -318,5 +510,24 @@ public class SentRunTest
 		r.skip();
 		assertTrue(r.over());
 		assertNull(r.partDone());
+	}
+
+	@Test
+	public void aSavedRunLeavesOutWhatIsStillGrowing()
+	{
+		patch("Catherby", "herb", "growing");
+		patch("Ardougne", "herb", "dead");
+		run.trim(farm, NOW);
+		assertEquals("Ardougne", run.stop().name);
+		assertEquals("0 of 2 done", run.count());
+		run.skip();
+		assertEquals("Falador", run.stop().name);
+		SentRun again = new SentRun("a1", "Herb run", run.stops);
+		assertTrue(again.resume(run.saved()));
+		assertEquals("Falador", again.stop().name);
+		patch("Ardougne", "herb", "growing");
+		patch("Falador", "tree", "growing");
+		again.trim(farm, NOW);
+		assertTrue(again.over());
 	}
 }

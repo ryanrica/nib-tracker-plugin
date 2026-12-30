@@ -177,7 +177,7 @@ public class FarmGroupsTest
 
 	private static GoalsPanel.PatchView view(String kind, String kindLabel)
 	{
-		GoalsPanel.PatchView v = new GoalsPanel.PatchView("Catherby", "Crop", "", "", "", "", false, 0);
+		GoalsPanel.PatchView v = new GoalsPanel.PatchView("Catherby", "Crop", "", "", "", false, 0);
 		v.kind = kind;
 		v.kindLabel = kindLabel;
 		return v;
@@ -189,7 +189,7 @@ public class FarmGroupsTest
 		assertEquals(ItemID.CRYSTAL_TREE_SEED, FarmGroups.kindIcon("crystal_tree"));
 		assertEquals(ItemID.GIANT_SEAWEED, FarmGroups.kindIcon("seaweed"));
 		assertEquals(ItemID.BITTERCAP_MUSHROOM, FarmGroups.kindIcon("mushroom"));
-		assertEquals(0, FarmGroups.kindIcon("herb"));
+		assertEquals(0, FarmGroups.kindIcon("x"));
 	}
 
 	@Test
@@ -203,11 +203,10 @@ public class FarmGroupsTest
 	}
 
 	@Test
-	public void kindChipsLeaveOutTreesAndGroups()
+	public void kindsAreOfferedInTheSameOrderWhateverThePlayerHas()
 	{
-		List<GoalsPanel.PatchView> ps = Arrays.asList(view("herb", "Herbs"), view("tree", "Trees"), view("hardwood", "Hardwood"),
-			view("redwood", "Redwood"), view("fruit_tree", "Fruit trees"), view("herb", "Herbs"), view("hespori", "Hespori"),
-			view("x", ""), view("spirit_tree", "Spirit trees"));
-		assertEquals(Arrays.asList("Fruit trees", "Herbs", "Hespori"), GoalsPanel.kindChips(ps));
+		java.util.Map<String, String> kinds = GoalsPanel.kinds(Arrays.asList(view("cactus", "Cactus"), view("hespori", "Hespori"), view("tree", "Trees"),
+			view("herb", "Herbs"), view("x", ""), view("herb", "Herbs")));
+		assertEquals(Arrays.asList("Herbs", "Trees", "Hespori", "Cactus"), new java.util.ArrayList<>(kinds.values()));
 	}
 }

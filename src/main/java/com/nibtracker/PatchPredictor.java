@@ -254,6 +254,33 @@ final class PatchPredictor
 		return rows;
 	}
 
+	/** Every patch and bird house there is that can go in a farm run, as one nothing is known of: RuneLite only has those the character has been near. */
+	List<Routines.Patch> every()
+	{
+		List<Routines.Patch> out = new ArrayList<>();
+		for (Map.Entry<String, Spot> e : patches.entrySet())
+		{
+			Spot s = e.getValue();
+			String kind = implKind.getOrDefault(s.impl, PatchGroups.COMPOST);
+			if (!NO_TRACK.equals(s.impl) && !PatchGroups.COMPOST.equals(kind))
+			{
+				out.add(unseen(s.region, s.name, kind, Integer.parseInt(e.getKey().substring(e.getKey().indexOf('.') + 1))));
+			}
+		}
+		BIRDHOUSE_SPACES.forEach((var, name) -> out.add(unseen("Fossil Island", name, FarmPlan.BIRD_HOUSE, -var)));
+		return out;
+	}
+
+	/* A bird house that isn't among the player's is an empty one (see birdhouse). */
+	private Routines.Patch unseen(String region, String name, String kind, int var)
+	{
+		Routines.Patch p = new Routines.Patch(region, name, "", "", FarmGroups.kindIcon(kind), 0, false);
+		finish(p, kind, "", 0, 0);
+		p.state = FarmPlan.BIRD_HOUSE.equals(kind) ? "empty" : "unknown";
+		p.var = var;
+		return p;
+	}
+
 	/** A spirit tree spot: where it is, what's there (Not planted, Growing, Grown, Diseased, Dead, Unknown), and growth 0..1 (-1 unknown). */
 	static final class SpiritTree
 	{

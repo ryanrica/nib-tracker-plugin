@@ -33,7 +33,7 @@ public class FarmRowsTest
 		assertEquals("Ready", FarmRows.status(patch("Ranarr", "ready", 0), NOW));
 		assertEquals("Ready", FarmRows.status(patch("Ranarr", "growing", NOW - MIN), NOW));
 		assertEquals("Empty", FarmRows.status(patch("", "empty", 0), NOW));
-		assertEquals("Unknown", FarmRows.status(patch("", "unknown", 0), NOW));
+		assertEquals("Not checked yet", FarmRows.status(patch("", "unknown", 0), NOW));
 		assertEquals("30m", FarmRows.status(patch("Ranarr", "growing", NOW + 30 * MIN), NOW));
 		assertEquals("Growing", FarmRows.status(patch("Ranarr", "growing", 0), NOW));
 	}
@@ -50,7 +50,7 @@ public class FarmRowsTest
 	public void titles()
 	{
 		assertEquals("Ranarr", FarmRows.title(patch("Ranarr", "growing", 0)));
-		assertEquals("Unknown", FarmRows.title(patch("Ranarr", "unknown", 0)));
+		assertEquals("Herbs", FarmRows.title(patch("Ranarr", "unknown", 0)));
 		assertEquals("Herbs", FarmRows.title(patch("", "empty", 0)));
 	}
 
@@ -116,7 +116,7 @@ public class FarmRowsTest
 		assertEquals("Diseased", Routines.summary(Arrays.asList(patch("Ranarr", "diseased", NOW - MIN)), NOW));
 		assertEquals("Dead", Routines.summary(Arrays.asList(patch("Ranarr", "dead", NOW + MIN)), NOW));
 		assertEquals("Empty", Routines.summary(Arrays.asList(patch("", "empty", 0), patch("", "empty", NOW + MIN)), NOW));
-		assertEquals("Unknown", Routines.summary(Arrays.asList(patch("", "unknown", NOW + MIN)), NOW));
+		assertEquals("Not checked yet", Routines.summary(Arrays.asList(patch("", "unknown", NOW + MIN)), NOW));
 		assertEquals("Diseased", Routines.summary(Arrays.asList(patch("", "empty", 0), patch("Ranarr", "diseased", NOW + MIN)), NOW));
 		assertEquals("Growing", Routines.summary(Arrays.asList(patch("", "empty", 0), patch("Guam", "growing", 0)), NOW));
 		assertEquals("next 30m", Routines.summary(Arrays.asList(patch("Ranarr", "diseased", NOW + 5 * MIN),

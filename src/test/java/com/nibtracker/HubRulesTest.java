@@ -84,6 +84,21 @@ public class HubRulesTest
 	}
 
 	@Test
+	public void itemNamesAreThePlainOnes() throws IOException
+	{
+		List<String> bad = new ArrayList<>();
+		for (Path p : sources())
+		{
+			Matcher m = Pattern.compile("getItemComposition\\([^;]*?\\)\\s*\\.getName\\(\\)").matcher(code(p));
+			while (m.find())
+			{
+				bad.add(p + ": " + m.group());
+			}
+		}
+		assertTrue("Use getMembersName(): on a free world getName() ends members' items in \" (Members)\", and the website and goals then don't know them: " + bad, bad.isEmpty());
+	}
+
+	@Test
 	public void talksOnlyToNibTracker() throws IOException
 	{
 		List<String> bad = new ArrayList<>();

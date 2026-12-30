@@ -6,6 +6,7 @@ import static org.junit.Assert.assertTrue;
 import com.google.gson.JsonParser;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import org.junit.Test;
 
 public class RoutinesTest
@@ -102,6 +103,19 @@ public class RoutinesTest
 		assertEquals(Arrays.asList("Ardougne cloak 2", "Ardougne Teleport"), Arrays.asList(r.get(0).teles.get(0).travel, r.get(0).teles.get(1).travel));
 		assertEquals("", r.get(0).teles.get(1).item);
 		assertTrue(Routines.route(null).isEmpty());
+	}
+
+	@Test
+	public void aPatchRuneLiteHasNothingOnGetsItsTeleportFromItsRegionAndKind()
+	{
+		Map<String, Routines.Stop> unseen = Routines.unseen(new JsonParser().parse(
+			"[{\"place\":\"Weiss\",\"teles\":[{\"travel\":\"Icy basalt\"},{\"travel\":\"Stony basalt\"}],\"at\":[{\"r\":\"Weiss\",\"k\":\"herb\"}]}]"));
+		Routines.Patch weiss = new Routines.Patch("Weiss", "", "", "", 0, 0, false), other = new Routines.Patch("Ardougne", "", "", "", 0, 0, false);
+		weiss.kind = other.kind = "herb";
+		List<Routines.Patch> got = FarmRows.travels(Arrays.asList(weiss, other), unseen, Arrays.asList("icy basalt"));
+		assertEquals("Stony basalt", got.get(0).travel);
+		assertEquals("", got.get(1).travel);
+		assertTrue(Routines.unseen(null).isEmpty());
 	}
 
 	@Test

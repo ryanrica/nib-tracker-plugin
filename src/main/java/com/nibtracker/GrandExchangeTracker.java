@@ -81,7 +81,7 @@ class GrandExchangeTracker
 		d.addProperty("slot", e.getSlot());
 		d.addProperty("itemId", o.getItemId());
 		// An empty slot has no item (id 0), so no name: looking 0 up would name a real item.
-		d.addProperty("name", state == GrandExchangeOfferState.EMPTY ? "" : itemManager.getItemComposition(o.getItemId()).getName());
+		d.addProperty("name", state == GrandExchangeOfferState.EMPTY ? "" : itemManager.getItemComposition(o.getItemId()).getMembersName());
 		d.addProperty("state", state.name());
 		d.addProperty("total", o.getTotalQuantity());
 		d.addProperty("filled", o.getQuantitySold());

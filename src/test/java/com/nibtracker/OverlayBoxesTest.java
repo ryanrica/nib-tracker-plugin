@@ -1,8 +1,6 @@
 package com.nibtracker;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import java.util.Arrays;
 import java.util.Collections;
@@ -18,63 +16,30 @@ public class OverlayBoxesTest
 	}
 
 	@Test
-	public void boxesGroupByBoxInFirstSeenOrder()
+	public void whatBelongsTogetherIsSideBySideInFirstSeenOrder()
 	{
-		GoalOverlay.Entry e1 = entry("A", "one", false);
-		GoalOverlay.Entry e2 = entry("B", "two", false);
-		GoalOverlay.Entry e3 = entry("A", "three", false);
-		List<Map.Entry<String, List<GoalOverlay.Entry>>> boxes = GoalOverlay.boxes(Arrays.asList(e1, e2, e3));
-		assertEquals(2, boxes.size());
-		assertEquals("A", boxes.get(0).getKey());
-		assertEquals(Arrays.asList(e1, e3), boxes.get(0).getValue());
-		assertEquals("B", boxes.get(1).getKey());
-		assertEquals(Collections.singletonList(e2), boxes.get(1).getValue());
-		assertSame(e2, boxes.get(1).getValue().get(0));
+		GoalOverlay.Entry e1 = entry("A", "one", false), e2 = entry("B", "two", false), e3 = entry("A", "three", false);
+		assertEquals(Arrays.asList(e1, e3, e2), GoalOverlay.together(Arrays.asList(e1, e2, e3)));
 	}
 
 	@Test
-	public void anOldGroupPinKeepsItsOwnBoxBesideItsTabsSinglePins()
+	public void valuesShortEnoughForASquare()
 	{
-		GoalOverlay.Entry oldDailies = entry("legacy:dailies", "Daily tasks", false);
-		GoalOverlay.Entry oneDaily = entry("Daily tasks", "Herb run", true);
-		GoalOverlay.Entry oldFarming = entry("legacy:farming", "Farming", true);
-		GoalOverlay.Entry onePatch = entry("Farming", "Ranarr", true);
-		GoalOverlay.Entry oldHerbs = entry("legacy:farming:Herbs", "Herbs", true);
-		GoalOverlay.Entry herbKind = entry("Herbs", "Herbs", true);
-		List<Map.Entry<String, List<GoalOverlay.Entry>>> boxes = GoalOverlay.boxes(
-			Arrays.asList(oldDailies, oneDaily, oldFarming, onePatch, oldHerbs, herbKind));
-		assertEquals(6, boxes.size());
-		for (Map.Entry<String, List<GoalOverlay.Entry>> b : boxes)
-		{
-			assertEquals(1, b.getValue().size());
-			// One entry: no title line, so the legacy key never shows and old pins look as before.
-			assertNull(GoalOverlay.heading(b.getKey(), b.getValue()));
-		}
-	}
-
-	@Test
-	public void noEntriesNoBoxes()
-	{
-		assertTrue(GoalOverlay.boxes(Collections.emptyList()).isEmpty());
-	}
-
-	@Test
-	public void headingCarriesTheReadyOrDueCount()
-	{
-		assertEquals("Farming · 2 ready", GoalOverlay.heading("Farming",
-			Arrays.asList(entry("Farming", "a", true), entry("Farming", "b", true), entry("Farming", "c", false))));
-		assertEquals("Daily tasks · 1 due", GoalOverlay.heading("Daily tasks",
-			Arrays.asList(entry("Daily tasks", "a", true), entry("Daily tasks", "b", false))));
-		assertEquals("Skills", GoalOverlay.heading("Skills",
-			Arrays.asList(entry("Skills", "a", false), entry("Skills", "b", false))));
-	}
-
-	@Test
-	public void aSinglePinIsAOneLineBoxButAFavouritesListKeepsItsTitle()
-	{
-		assertNull(GoalOverlay.heading("Farming", Collections.singletonList(entry("Farming", "Ranarr", true))));
-		assertEquals("★ Farming favourites · 1 ready", GoalOverlay.heading("★ Farming favourites",
-			Collections.singletonList(entry("★ Farming favourites", "Ranarr", true))));
+		assertEquals("84", GoalOverlay.shorten("84 left", .5));
+		assertEquals("5", GoalOverlay.shorten("5 ready", 1));
+		assertEquals("3", GoalOverlay.shorten("3 due", .5));
+		assertEquals("93/99", GoalOverlay.shorten("93/99", .55));
+		assertEquals("73%", GoalOverlay.shorten("731/1,000", .731));
+		assertEquals("Ready", GoalOverlay.shorten("Ready · then see Guildmaster Jane", 1));
+		assertEquals("14h", GoalOverlay.shorten("Resets in 14h 3m", -1));
+		assertEquals("2d", GoalOverlay.shorten("2d 3h", .1));
+		assertEquals("12m", GoalOverlay.shorten("12m", .1));
+		assertEquals("Begun", GoalOverlay.shorten("In progress", -1));
+		assertEquals("60", GoalOverlay.shorten("60", -1));
+		// Classic has room for the whole of it.
+		assertEquals("3 ready", GoalOverlay.words("3 ready"));
+		assertEquals("Ready", GoalOverlay.words("Ready · then see Guildmaster Jane"));
+		assertEquals("14h 3m", GoalOverlay.words("Resets in 14h 3m"));
 	}
 
 	private static Routines.Patch patch(String region, String name)

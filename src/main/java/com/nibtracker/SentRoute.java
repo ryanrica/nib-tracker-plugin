@@ -8,19 +8,23 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.inject.Inject;
 import javax.inject.Singleton;
+import lombok.RequiredArgsConstructor;
 import net.runelite.api.Client;
 import net.runelite.api.Player;
+import net.runelite.api.Skill;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.gameval.InventoryID;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.events.PluginMessage;
 import net.runelite.client.game.ItemManager;
+import net.runelite.client.game.ItemVariationMapping;
 import net.runelite.client.plugins.PluginManager;
 import net.runelite.client.ui.overlay.worldmap.WorldMapPoint;
 import net.runelite.client.ui.overlay.worldmap.WorldMapPointManager;
@@ -36,6 +40,7 @@ import net.runelite.client.util.ImageUtil;
  * stop the marks come down and the box stays with what to do there. Client thread only.
  */
 @Singleton
+@RequiredArgsConstructor(onConstructor_ = @Inject)
 class SentRoute
 {
 	/* https://github.com/Skretzo/shortest-path/blob/master/docs/Cross-plugin-communication.md */
@@ -48,12 +53,18 @@ class SentRoute
 		"showBankPickupInfo", "highlightBankPickupItems", "highlightInventoryItems", "highlightSpellbookSpells");
 	/* Close enough to have arrived, in tiles. */
 	private static final int ARRIVED = 5;
-	/* Further in a tick than anyone runs, so a door, a boat or a cave took them; and how close to the way in that must start. */
-	private static final int STEP = 4, BY = 12;
+	/* How close to the way in a door, a boat or a cave that takes them in must be. */
+	private static final int BY = 12;
 	/* A boss in view this far from the way in was reached another way, such as a teleport that lands inside. */
 	private static final int ELSEWHERE = 40;
 	/* How many ticks the box says the player is there: about ten seconds. */
 	private static final int THERE_FOR = 16;
+	/* The Farming level to get into the Farming Guild: https://oldschool.runescape.wiki/w/Farming_Guild */
+	private static final int GUILD_LEVEL = 45;
+	/* The guild's vault, and the cave Hespori grows in, which is a map of its own: https://oldschool.runescape.wiki/w/Hespori */
+	private static final RouteClick VAULT = new RouteClick("Seed vault", "Open", SentRun.VAULT, null);
+	private static final RouteClick CAVE = new RouteClick("Cave", "Enter", new WorldPoint(1231, 3728, 0), null);
+	private static final int IN_CAVE = 5021;
 
 	private final Client client;
 	private final EventBus eventBus;
@@ -63,12 +74,20 @@ class SentRoute
 	private final ItemManager itemManager;
 	private final RouteOverlay overlay;
 	private final RouteClickOverlay clicks;
+	private final RouteScreenOverlay screens;
 	private final NibTrackerConfig config;
 
 	private WorldPoint to;
 	private RouteSteps steps;
 	private SentRun run;
+	/* What the run takes along, or null when that isn't known. */
+	private RunBag bag;
+	/* The teleport shown for the run's stop, and whether the player was there a tick ago. */
+	private RouteSteps.Way way;
+	private boolean wasThere;
 	private Supplier<List<Routines.Patch>> farm = Collections::emptyList;
+	private Supplier<Map<Integer, Map<Integer, Long>>> items = Collections::emptyMap;
+	private Supplier<List<Routines.Patch>> every = Collections::emptyList;
 	private RouteClick.End end = RouteClick.End.NONE;
 	private RouteSteps.Stage stage = RouteSteps.Stage.WALK;
 	/* Where the player was a tick ago. */
@@ -83,31 +102,53 @@ class SentRoute
 	/* Whether Shortest Path was asked not to draw. */
 	private boolean quiet;
 
-	@Inject
-	SentRoute(Client client, EventBus eventBus, WorldMapPointManager mapPoints, PluginManager pluginManager, ConfigManager configManager,
-		ItemManager itemManager, RouteOverlay overlay, RouteClickOverlay clicks, NibTrackerConfig config)
+	/** Where a run looks up the patches, as RuneLite's Time Tracking last saved them, every one there is, and the player's items by container. */
+	void patches(Supplier<List<Routines.Patch>> farm, Supplier<List<Routines.Patch>> every, Supplier<Map<Integer, Map<Integer, Long>>> items)
 	{
-		this.client = client;
-		this.eventBus = eventBus;
-		this.mapPoints = mapPoints;
-		this.pluginManager = pluginManager;
-		this.configManager = configManager;
-		this.itemManager = itemManager;
-		this.overlay = overlay;
-		this.clicks = clicks;
-		this.config = config;
+		this.every = every;
+		this.farm = farm;
+		this.items = items;
 	}
 
-	/** Where a run looks up the patches: as RuneLite's Time Tracking last saved them. */
-	void patches(Supplier<List<Routines.Patch>> farm)
+	/** What the run takes along, by the squares of its bank tab. Not for one that's under way: what has been planted would count as missing. */
+	void bring(Map<Integer, Integer> cells)
 	{
-		this.farm = farm;
+		if (run.begun())
+		{
+			return;
+		}
+		bag = cells.isEmpty() ? null : new RunBag(cells, this::itemName, i -> ItemVariationMapping.getVariations(ItemVariationMapping.map(i)));
+		int turn = run.turn();
+		look();
+		afterRun(turn);
+	}
+
+	private void look()
+	{
+		if (bag != null)
+		{
+			bag.look(items.get(), run.begun(), farmingLevel() >= GUILD_LEVEL);
+			run.bring(bag.missing(), bag.bank(), bag.fetch());
+		}
+	}
+
+	/** The run's stops, for the panel; none without a run. */
+	List<SentRun.Row> stops()
+	{
+		return run == null ? Collections.emptyList() : run.rows();
+	}
+
+	/** What the run takes along and where each thing is; none when that isn't known. */
+	List<RunBag.Row> bag()
+	{
+		return bag == null ? Collections.emptyList() : bag.rows();
 	}
 
 	/** Shows the way to a place, in place of the last one or a run. True when a map plugin is on to plan the route. */
 	boolean show(String name, WorldPoint place, List<RouteSteps.Way> ways, RouteClick.End end)
 	{
 		run = null;
+		bag = null;
 		return go(name, place, ways, end);
 	}
 
@@ -115,13 +156,21 @@ class SentRoute
 	boolean show(SentRun run)
 	{
 		this.run = run;
+		bag = null;
 		return goStop();
+	}
+
+	/** Leaves out the run's stops with nothing to do now. */
+	void trim(SentRun run)
+	{
+		run.trim(farm.get(), now());
 	}
 
 	private boolean goStop()
 	{
 		SentRun.Stop s = run.stop();
-		return go(s.name, s.place, s.way == null ? Collections.emptyList() : Collections.singletonList(s.way), RouteClick.End.NONE);
+		way = run.way(here());
+		return go(s.name, s.place, way == null ? Collections.emptyList() : Collections.singletonList(way), RouteClick.End.NONE);
 	}
 
 	private boolean go(String name, WorldPoint place, List<RouteSteps.Way> ways, RouteClick.End end)
@@ -145,10 +194,7 @@ class SentRoute
 		boolean shortest = on(SHORTEST_PATH), reimagined = on(REIMAGINED);
 		arrow = !shortest && !reimagined;
 		point();
-		if (quiet)
-		{
-			eventBus.post(new PluginMessage(PLANNER, "clear"));
-		}
+		hush();
 		quiet = shortest && reimagined && reimaginedPlans();
 		Map<String, Object> ask = new HashMap<>();
 		ask.put("target", place);
@@ -170,7 +216,7 @@ class SentRoute
 		{
 			if (thereFor > 0 && --thereFor == 0)
 			{
-				box(null, null, null);
+				hide();
 			}
 			return false;
 		}
@@ -178,7 +224,10 @@ class SentRoute
 		last = me;
 		if (run != null)
 		{
-			return tickRun(me, was);
+			int turn = run.turn();
+			look();
+			run.tick(me, was, farm.get(), now());
+			return afterRun(turn);
 		}
 		boolean atWayIn = me != null && me.distanceTo(to) <= ARRIVED;
 		if (atWayIn)
@@ -186,7 +235,7 @@ class SentRoute
 			stage = RouteSteps.Stage.WAY_IN;
 			hush();
 		}
-		else if (me != null && stage == RouteSteps.Stage.WAY_IN && was != null && !end.clicks.isEmpty() && me.distanceTo(was) > STEP && was.distanceTo(to) <= BY)
+		else if (me != null && stage == RouteSteps.Stage.WAY_IN && !end.clicks.isEmpty() && RouteSteps.jumped(was, me) && was.distanceTo(to) <= BY)
 		{
 			stage = RouteSteps.Stage.INSIDE;
 			marksDown();
@@ -197,11 +246,7 @@ class SentRoute
 			String next = boss ? null : steps.last(), at = (boss ? "You're at " : "You're there: ") + steps.name;
 			arrived = at + "." + (next == null ? "" : " " + next);
 			unmark();
-			if (config.routeSteps())
-			{
-				there(at, next);
-				thereFor = THERE_FOR;
-			}
+			over(at, next);
 			return true;
 		}
 		if (stage != RouteSteps.Stage.INSIDE)
@@ -212,11 +257,14 @@ class SentRoute
 		return false;
 	}
 
-	private boolean tickRun(WorldPoint me, WorldPoint was)
+	/* Says so on the game screen for a while. */
+	private void over(String text, String next)
 	{
-		int at = run.at();
-		run.tick(me, was, farm.get(), now());
-		return afterRun(at);
+		if (config.routeSteps())
+		{
+			there(text, next);
+			thereFor = THERE_FOR;
+		}
 	}
 
 	/** Goes on to the run's next stop, whatever is left at this one. True when that was the last. */
@@ -226,9 +274,9 @@ class SentRoute
 		{
 			return false;
 		}
-		int at = run.at();
+		int turn = run.turn();
 		run.skip();
-		return afterRun(at);
+		return afterRun(turn);
 	}
 
 	private boolean afterRun(int was)
@@ -237,18 +285,16 @@ class SentRoute
 		{
 			arrived = run.name + " done.";
 			run = null;
+			bag = null;
 			clearPath(); // a run can end before the player gets to its last stop
 			unmark();
-			if (config.routeSteps())
-			{
-				there(arrived, null);
-				thereFor = THERE_FOR;
-			}
+			over(arrived, null);
 			return true;
 		}
-		if (run.at() != was)
+		boolean there = run.there(), left = wasThere && !there;
+		wasThere = there;
+		if (run.turn() != was || left || !there && run.way(here()) != way)
 		{
-			boolean there = run.there();
 			goStop();
 			last = here();
 			if (!there)
@@ -256,11 +302,10 @@ class SentRoute
 				return false;
 			}
 		}
-		if (run.there())
+		if (there)
 		{
 			hush();
 			marksDown();
-			toClick = Collections.emptyList();
 		}
 		else
 		{
@@ -290,6 +335,23 @@ class SentRoute
 		return boss != null && me.distanceTo2D(boss) < end.clicks.get(end.clicks.size() - 1).at.distanceTo2D(boss);
 	}
 
+	/** How far along the way or the run the player is, or null with neither. */
+	RouteProgress progress()
+	{
+		return to == null ? null : progress(lines());
+	}
+
+	private RouteProgress progress(List<RouteSteps.Line> lines)
+	{
+		return run == null ? RouteProgress.route(steps.name, lines) : run.progress(lines);
+	}
+
+	private List<RouteSteps.Line> lines()
+	{
+		List<RouteSteps.Line> way = steps.lines(here(), carried(), stage);
+		return run == null ? way : run.lines(way);
+	}
+
 	/** What to say in the chat, once tick() has said the player arrived. */
 	String arrived()
 	{
@@ -299,8 +361,9 @@ class SentRoute
 	void clear()
 	{
 		run = null;
+		bag = null;
 		thereFor = 0;
-		box(null, null, null);
+		hide();
 		if (to != null)
 		{
 			unmark();
@@ -326,36 +389,46 @@ class SentRoute
 	/* The steps on the game screen, unless the player turned them off. */
 	private void box()
 	{
-		outline(config.routeOutline() ? toClick : Collections.emptyList());
+		List<RouteSteps.Line> lines = lines();
+		outline(!config.routeOutline() ? Collections.emptyList() : run == null ? toClick : atStop());
 		if (!config.routeSteps())
 		{
-			box(null, null, null);
+			hide();
 			return;
 		}
-		WorldPoint me = here();
-		if (run != null)
-		{
-			box(run.title(), steps.name, run.partCount(), run.lines(steps.lines(me, carried(), stage)), run.after());
-			return;
-		}
-		box(steps.name, stage == RouteSteps.Stage.WALK ? steps.left(me) : "Nearly there", steps.lines(me, carried(), stage));
+		box(progress(lines), stage == RouteSteps.Stage.WALK ? steps.left(here()) : "Nearly there", lines, run == null ? "" : run.after());
 	}
 
-	void box(String name, String left, List<RouteSteps.Line> lines)
+	/* What to click for the run now: on the way, then the patches of the first thing left to do at the stop, or the seed vault. */
+	private List<RouteClick> atStop()
 	{
-		if (name == null)
+		String[] todo = run.todo();
+		if (todo == null)
 		{
-			overlay.hide();
+			return run.stop().place == SentRun.VAULT ? with(VAULT) : toClick;
 		}
-		else
+		if (todo[1].equals(FarmPlan.HESPORI) && !inCave())
 		{
-			overlay.show(name, left, lines);
+			return with(CAVE);
 		}
+		Set<String> done = farm.get().stream().filter(p -> SentRun.done(p, now())).map(Routines.Patch::id).collect(Collectors.toSet());
+		return with(every.get().stream().filter(p -> SentRun.of(todo, p) && !done.contains(p.id()))
+			.map(p -> new RouteClick("", "", inCave() ? null : run.stop().place, null, null, p.var)).toArray(RouteClick[]::new));
 	}
 
-	void box(String name, String stop, String count, List<RouteSteps.Line> lines, String after)
+	private List<RouteClick> with(RouteClick... at)
 	{
-		overlay.run(name, stop, count, lines, after);
+		return Stream.concat(run.there() ? Stream.empty() : toClick.stream(), Stream.of(at)).collect(Collectors.toList());
+	}
+
+	void box(RouteProgress at, String left, List<RouteSteps.Line> lines, String after)
+	{
+		overlay.show(at, left, lines, after);
+	}
+
+	void hide()
+	{
+		overlay.hide();
 	}
 
 	void there(String text, String next)
@@ -363,10 +436,12 @@ class SentRoute
 		overlay.there(text, next);
 	}
 
-	/** Outlines what to click, or nothing. */
+	/** Outlines what to click, or nothing, and in the game's own menus and tabs what to pick there. */
 	void outline(List<RouteClick> what)
 	{
 		clicks.look(what);
+		boolean on = steps != null && config.routeOutline();
+		screens.look(on ? steps.use : null, what, on && run != null ? run::plants : i -> false, on && bag != null ? bag.fetching() : Collections.emptyList());
 	}
 
 	/** Where one of these bosses is, or null when none is in view. */
@@ -391,9 +466,9 @@ class SentRoute
 			return;
 		}
 		marksDown();
-		box(null, null, null);
-		outline(Collections.emptyList());
+		hide();
 		steps = null;
+		outline(Collections.emptyList());
 		to = null;
 	}
 
@@ -417,6 +492,12 @@ class SentRoute
 		return System.currentTimeMillis();
 	}
 
+	/** Asks another plugin for something; it takes no notice if it isn't there. */
+	void tell(String plugin, String what, Map<String, Object> data)
+	{
+		eventBus.post(new PluginMessage(plugin, what, data));
+	}
+
 	boolean on(String plugin)
 	{
 		return pluginManager.getPlugins().stream().anyMatch(p -> plugin.equals(p.getName()) && pluginManager.isPluginEnabled(p));
@@ -433,11 +514,16 @@ class SentRoute
 		return configManager.getConfiguration(REIMAGINED_GROUP, key);
 	}
 
-	/** Where the player is, on the main map even inside an instance; null before they're in the world. */
+	/** Where the player is, on the main map even inside an instance, and by its entrance in Hespori's cave; null before they're in the world. */
 	WorldPoint here()
 	{
 		Player me = client.getLocalPlayer();
-		return me == null ? null : WorldPoint.fromLocalInstance(client, me.getLocalLocation());
+		return me == null ? null : inCave() ? CAVE.at : WorldPoint.fromLocalInstance(client, me.getLocalLocation());
+	}
+
+	boolean inCave()
+	{
+		return WorldPoint.fromLocalInstance(client, client.getLocalPlayer().getLocalLocation()).getRegionID() == IN_CAVE;
 	}
 
 	/** The names of what the player holds and wears. */
@@ -448,8 +534,18 @@ class SentRoute
 			.filter(Objects::nonNull)
 			.flatMap(c -> Arrays.stream(c.getItems()))
 			.filter(i -> i.getId() > 0)
-			.map(i -> itemManager.getItemComposition(i.getId()).getName())
+			.map(i -> itemName(i.getId()))
 			.collect(Collectors.toSet());
+	}
+
+	int farmingLevel()
+	{
+		return client.getRealSkillLevel(Skill.FARMING);
+	}
+
+	String itemName(int id)
+	{
+		return itemManager.getItemComposition(id).getMembersName();
 	}
 
 	private static BufferedImage pinImage()
