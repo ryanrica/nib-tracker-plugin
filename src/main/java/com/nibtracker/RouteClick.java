@@ -34,16 +34,28 @@ class RouteClick
 
 	final String name;
 	final String option;
+	/* Null for wherever the player is. */
 	final WorldPoint at;
 	/* The step to read, or null for one that's in the way's own steps. */
 	final String say;
+	/* What to pick in the list that opens, or null for none. */
+	final String pick;
+	/* For a farm patch or a bird house, the varbit the game keeps it in, or less than 0 for a player variable; 0 for anything else. */
+	final int var;
 
 	RouteClick(String name, String option, WorldPoint at, String say)
+	{
+		this(name, option, at, say, null, 0);
+	}
+
+	RouteClick(String name, String option, WorldPoint at, String say, String pick, int var)
 	{
 		this.name = plain(name);
 		this.option = plain(option);
 		this.at = at;
 		this.say = say;
+		this.pick = pick;
+		this.var = var;
 	}
 
 	/** How well something in the game fits, by its name and the options it has: 0 when it isn't this. */

@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -60,6 +61,11 @@ class SentRoute
 	private static final int THERE_FOR = 16;
 	/* The Farming level to get into the Farming Guild: https://oldschool.runescape.wiki/w/Farming_Guild */
 	private static final int GUILD_LEVEL = 45;
+	/* The guild's vault, and the cave Hespori grows in, which is a map of its own: https://oldschool.runescape.wiki/w/Hespori */
+	private static final RouteClick VAULT = new RouteClick("Seed vault", "Open", SentRun.VAULT, null);
+	private static final RouteClick CAVE = new RouteClick("Cave", "Enter", new WorldPoint(1231, 3728, 0), null);
+	private static final int IN_CAVE = 5021;
+	private static final String HESPORI = "hespori";
 
 	private final Client client;
 	private final EventBus eventBus;
@@ -69,6 +75,7 @@ class SentRoute
 	private final ItemManager itemManager;
 	private final RouteOverlay overlay;
 	private final RouteClickOverlay clicks;
+	private final RouteScreenOverlay screens;
 	private final NibTrackerConfig config;
 
 	private WorldPoint to;
@@ -81,6 +88,7 @@ class SentRoute
 	private boolean wasThere;
 	private Supplier<List<Routines.Patch>> farm = Collections::emptyList;
 	private Supplier<Map<Integer, Map<Integer, Long>>> items = Collections::emptyMap;
+	private Supplier<List<Routines.Patch>> every = Collections::emptyList;
 	private RouteClick.End end = RouteClick.End.NONE;
 	private RouteSteps.Stage stage = RouteSteps.Stage.WALK;
 	/* Where the player was a tick ago. */
@@ -95,9 +103,10 @@ class SentRoute
 	/* Whether Shortest Path was asked not to draw. */
 	private boolean quiet;
 
-	/** Where a run looks up the patches, as RuneLite's Time Tracking last saved them, and the player's items by container. */
-	void patches(Supplier<List<Routines.Patch>> farm, Supplier<Map<Integer, Map<Integer, Long>>> items)
+	/** Where a run looks up the patches, as RuneLite's Time Tracking last saved them, every one there is, and the player's items by container. */
+	void patches(Supplier<List<Routines.Patch>> farm, Supplier<List<Routines.Patch>> every, Supplier<Map<Integer, Map<Integer, Long>>> items)
 	{
+		this.every = every;
 		this.farm = farm;
 		this.items = items;
 	}
@@ -298,7 +307,6 @@ class SentRoute
 		{
 			hush();
 			marksDown();
-			toClick = Collections.emptyList();
 		}
 		else
 		{
@@ -382,14 +390,36 @@ class SentRoute
 	/* The steps on the game screen, unless the player turned them off. */
 	private void box()
 	{
-		outline(config.routeOutline() ? toClick : Collections.emptyList());
+		List<RouteSteps.Line> lines = lines();
+		outline(!config.routeOutline() ? Collections.emptyList() : run == null ? toClick : atStop());
 		if (!config.routeSteps())
 		{
 			hide();
 			return;
 		}
-		List<RouteSteps.Line> lines = lines();
 		box(progress(lines), stage == RouteSteps.Stage.WALK ? steps.left(here()) : "Nearly there", lines, run == null ? "" : run.after());
+	}
+
+	/* What to click for the run now: on the way, then the patches of the first thing left to do at the stop, or the seed vault. */
+	private List<RouteClick> atStop()
+	{
+		String[] todo = run.todo();
+		if (todo == null)
+		{
+			return run.stop().place == SentRun.VAULT ? with(VAULT) : toClick;
+		}
+		if (todo[1].equals(HESPORI) && !inCave())
+		{
+			return with(CAVE);
+		}
+		Set<String> done = farm.get().stream().filter(p -> SentRun.done(p, now())).map(Routines.Patch::id).collect(Collectors.toSet());
+		return with(every.get().stream().filter(p -> SentRun.of(todo, p) && !done.contains(p.id()))
+			.map(p -> new RouteClick("", "", inCave() ? null : run.stop().place, null, null, p.var)).toArray(RouteClick[]::new));
+	}
+
+	private List<RouteClick> with(RouteClick... at)
+	{
+		return Stream.concat(run.there() ? Stream.empty() : toClick.stream(), Stream.of(at)).collect(Collectors.toList());
 	}
 
 	void box(RouteProgress at, String left, List<RouteSteps.Line> lines, String after)
@@ -407,10 +437,12 @@ class SentRoute
 		overlay.there(text, next);
 	}
 
-	/** Outlines what to click, or nothing. */
+	/** Outlines what to click, or nothing, and in the game's own menus and tabs what to pick there. */
 	void outline(List<RouteClick> what)
 	{
 		clicks.look(what);
+		boolean on = steps != null && config.routeOutline();
+		screens.look(on ? steps.use : null, what, on && run != null ? run::plants : i -> false, on && bag != null ? bag.fetching() : Collections.emptyList());
 	}
 
 	/** Where one of these bosses is, or null when none is in view. */
@@ -436,8 +468,8 @@ class SentRoute
 		}
 		marksDown();
 		hide();
-		outline(Collections.emptyList());
 		steps = null;
+		outline(Collections.emptyList());
 		to = null;
 	}
 
@@ -483,11 +515,16 @@ class SentRoute
 		return configManager.getConfiguration(REIMAGINED_GROUP, key);
 	}
 
-	/** Where the player is, on the main map even inside an instance; null before they're in the world. */
+	/** Where the player is, on the main map even inside an instance, and by its entrance in Hespori's cave; null before they're in the world. */
 	WorldPoint here()
 	{
 		Player me = client.getLocalPlayer();
-		return me == null ? null : WorldPoint.fromLocalInstance(client, me.getLocalLocation());
+		return me == null ? null : inCave() ? CAVE.at : WorldPoint.fromLocalInstance(client, me.getLocalLocation());
+	}
+
+	boolean inCave()
+	{
+		return WorldPoint.fromLocalInstance(client, client.getLocalPlayer().getLocalLocation()).getRegionID() == IN_CAVE;
 	}
 
 	/** The names of what the player holds and wears. */

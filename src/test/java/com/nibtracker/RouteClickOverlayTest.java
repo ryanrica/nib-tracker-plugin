@@ -100,8 +100,8 @@ public class RouteClickOverlayTest
 
 	private void object(int id, int x, int y, boolean wall)
 	{
-		tiles[0][x - BASE_X][y - BASE_Y] = of(Tile.class, "getGameObjects", wall ? new GameObject[1] : new GameObject[]{of(GameObject.class, "getId", id)},
-			"getWallObject", wall ? of(WallObject.class, "getId", id) : null, "getDecorativeObject", null, "getGroundObject", null);
+		tiles[0][x - BASE_X][y - BASE_Y] = of(Tile.class, "getGameObjects", wall ? new GameObject[1] : new GameObject[]{of(GameObject.class, "getId", id, "getWorldLocation", new WorldPoint(x, y, 0))},
+			"getWallObject", wall ? of(WallObject.class, "getId", id, "getWorldLocation", new WorldPoint(x, y, 0)) : null, "getDecorativeObject", null, "getGroundObject", null);
 	}
 
 	private void is(int id, String name, String... actions)
@@ -170,6 +170,29 @@ public class RouteClickOverlayTest
 		things.put(4, of(ObjectComposition.class, "getName", "null", "getActions", new String[5], "getImpostorIds", new int[]{5}, "getImpostor", now));
 		object(4, 2641, 3697, false);
 		assertEquals(Collections.singletonList("object 4 Go-through"), look(new RouteClick("Roof entrance", "Go-through", DOCK, null)));
+	}
+
+	private void patch(int id, int varbit, int varp, String name, String... actions)
+	{
+		things.put(id, of(ObjectComposition.class, "getImpostorIds", new int[]{5}, "getVarbitId", varbit, "getVarPlayerId", varp,
+			"getImpostor", of(ObjectComposition.class, "getName", name, "getActions", actions)));
+	}
+
+	@Test
+	public void outlinesThePatchByWhereTheGameKeepsIt()
+	{
+		patch(6, 4771, -1, "Herb patch", "Rake", "Inspect");
+		patch(7, 4771, -1, "Papaya tree", "Pick-papaya", "Inspect"); // another place's patch, kept in the same varbit
+		patch(8, -1, 1626, "Yew birdhouse", "Interact", "Empty", "Reset");
+		object(6, 2643, 3697, false);
+		object(7, 2641, 3675, false);
+		object(8, 2645, 3697, false);
+		assertEquals(Collections.singletonList("object 6 Rake"), look(new RouteClick("", "", DOCK, null, null, 4771)));
+		patch(6, 4771, -1, "Herb patch", "Inspect");
+		assertEquals(Collections.singletonList("object 6 Plant"), look(new RouteClick("", "", null, null, null, 4771)));
+		patch(6, 4771, -1, "Herbs", "Inspect", "Guide"); // growing
+		assertEquals(Collections.emptyList(), look(new RouteClick("", "", DOCK, null, null, 4771)));
+		assertEquals(Collections.singletonList("object 8 Reset"), look(new RouteClick("", "", DOCK, null, null, -1626)));
 	}
 
 	@Test

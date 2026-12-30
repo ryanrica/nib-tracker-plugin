@@ -53,5 +53,6 @@
 ["Summer Shore", 3297, 8861, 1, "Great Conch|seaweed"],
 ["Farming Guild", 1232, 3723, 0, "Farming Guild|hespori", "Farming Guild|anima"],
 ["Verdant Valley", 3765, 3757, 0, "Fossil Island|Verdant Valley (Northeast)|birdhouse", "Fossil Island|Verdant Valley (Southwest)|birdhouse"],
-["Mushroom Meadow", 3679, 3815, 0, "Fossil Island|Mushroom Meadow (North)|birdhouse", "Fossil Island|Mushroom Meadow (South)|birdhouse"]
+["Mushroom Meadow (north)", 3677, 3882, 0, "Fossil Island|Mushroom Meadow (North)|birdhouse"],
+["Mushroom Meadow (south)", 3679, 3815, 0, "Fossil Island|Mushroom Meadow (South)|birdhouse"]
 ]

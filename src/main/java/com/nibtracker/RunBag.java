@@ -162,6 +162,12 @@ class RunBag
 		return rows.stream().filter(r -> r.where.compareTo(Where.LEPRECHAUN) > 0).map(r -> r.name).collect(Collectors.toList());
 	}
 
+	/** The names of what's in the seed vault, or may be. */
+	List<String> fetching()
+	{
+		return rows.stream().filter(r -> r.where == Where.VAULT || r.where == Where.MAYBE_VAULT).map(r -> r.name).collect(Collectors.toList());
+	}
+
 	/** What to take from the bank, in words, or null for nothing. */
 	String bank()
 	{

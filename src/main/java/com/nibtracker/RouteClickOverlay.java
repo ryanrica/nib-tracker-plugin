@@ -4,9 +4,13 @@ import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Graphics2D;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -39,14 +43,19 @@ import net.runelite.client.ui.overlay.outline.ModelOutlineRenderer;
 @Singleton
 class RouteClickOverlay extends Overlay
 {
-	private static final Color GOLD = new Color(0xFF, 0xC8, 0x3D);
+	static final Color GOLD = new Color(0xFF, 0xC8, 0x3D);
 	/* How far from the player to look, and round the website's tile: an object covers more than one, and people wander. */
 	private static final int VIEW = 25, ROUND = 3, WANDER = 8;
+	/* How far a patch can be from where its stop is. */
+	private static final int PATCH = 20;
+	/* What a bird house offers, the one to pick first; of a patch's options, those that do nothing to it. */
+	private static final List<String> HOUSE = Arrays.asList("reset", "empty", "build", "seeds", "interact"), IDLE = Arrays.asList("inspect", "guide");
 
-	/** What's outlined: someone or something, and the option to pick. */
+	/** What's outlined: someone or something, what it's called, and the option to pick. */
 	@RequiredArgsConstructor
 	static final class Found
 	{
+		final String name;
 		final NPC npc;
 		final TileObject object;
 		final String option;
@@ -55,6 +64,9 @@ class RouteClickOverlay extends Overlay
 	private final Client client;
 	private final ModelOutlineRenderer outlines;
 	List<Found> found = Collections.emptyList();
+	/* The farm patches and bird houses in view, by where the game keeps each, and where they were looked for from. */
+	private Map<Integer, List<TileObject>> patches = Collections.emptyMap();
+	private Object looked;
 
 	@Inject
 	RouteClickOverlay(Client client, ModelOutlineRenderer outlines)
@@ -77,11 +89,11 @@ class RouteClickOverlay extends Overlay
 		List<Found> now = new ArrayList<>();
 		for (RouteClick c : clicks)
 		{
-			for (WorldPoint at : WorldPoint.toLocalInstance(client.getTopLevelWorldView(), c.at))
+			for (WorldPoint at : c.at == null ? Collections.singleton(me.getWorldLocation()) : WorldPoint.toLocalInstance(client.getTopLevelWorldView(), c.at))
 			{
 				if (at.distanceTo(me.getWorldLocation()) <= VIEW)
 				{
-					Found f = find(c, at);
+					Found f = c.var == 0 ? find(c, at) : patch(c.var, at, me.getWorldLocation());
 					if (f != null)
 					{
 						now.add(f);
@@ -120,37 +132,80 @@ class RouteClickOverlay extends Overlay
 			int fit = is == null ? 0 : c.fit(is.getName(), is.getActions()), far = n == null ? 0 : n.getWorldLocation().distanceTo(at);
 			if (fit >= 2 && far <= WANDER && (fit > most || fit == most && far < nearest))
 			{
-				best = new Found(n, null, option(c, is.getActions()));
+				best = new Found(is.getName(), n, null, option(c, is.getActions()));
 				most = fit;
 				nearest = far;
 			}
 		}
-		LocalPoint middle = LocalPoint.fromWorld(view, at);
-		if (middle == null)
+		for (TileObject o : round(at, c.at == null ? WANDER : ROUND))
 		{
-			return best;
-		}
-		Tile[][] tiles = view.getScene().getTiles()[at.getPlane()];
-		for (int dx = -ROUND; dx <= ROUND; dx++)
-		{
-			for (int dy = -ROUND; dy <= ROUND; dy++)
+			ObjectComposition is = is(o);
+			int fit = is == null ? 0 : c.fit(is.getName(), is.getActions()), far = o.getWorldLocation().distanceTo(at);
+			if (fit > most || fit > 0 && fit == most && far < nearest)
 			{
-				int x = middle.getSceneX() + dx, y = middle.getSceneY() + dy, far = Math.max(Math.abs(dx), Math.abs(dy));
-				Tile t = x < 0 || y < 0 || x >= Constants.SCENE_SIZE || y >= Constants.SCENE_SIZE ? null : tiles[x][y];
-				for (TileObject o : t == null ? Collections.<TileObject>emptyList() : objects(t))
-				{
-					ObjectComposition is = is(o);
-					int fit = is == null ? 0 : c.fit(is.getName(), is.getActions());
-					if (fit > most || fit > 0 && fit == most && far < nearest)
-					{
-						best = new Found(null, o, option(c, is.getActions()));
-						most = fit;
-						nearest = far;
-					}
-				}
+				best = new Found(is.getName(), null, o, option(c, is.getActions()));
+				most = fit;
+				nearest = far;
 			}
 		}
 		return best;
+	}
+
+	/* A farm patch or a bird house, by where the game keeps it: other places use the same one, so the nearest to its stop. */
+	private Found patch(int var, WorldPoint at, WorldPoint me)
+	{
+		Object from = Arrays.asList(me, client.getTopLevelWorldView().getBaseX(), client.getTopLevelWorldView().getBaseY());
+		if (!from.equals(looked))
+		{
+			looked = from;
+			patches = new HashMap<>();
+			for (TileObject o : round(me, VIEW))
+			{
+				ObjectComposition is = client.getObjectDefinition(o.getId());
+				if (is != null && is.getImpostorIds() != null)
+				{
+					patches.computeIfAbsent(is.getVarbitId() > 0 ? is.getVarbitId() : -is.getVarPlayerId(), v -> new ArrayList<>()).add(o);
+				}
+			}
+		}
+		TileObject o = patches.getOrDefault(var, Collections.emptyList()).stream().filter(p -> p.getWorldLocation().distanceTo(at) <= PATCH)
+			.min(Comparator.comparingInt(p -> p.getWorldLocation().distanceTo(at))).orElse(null);
+		ObjectComposition is = o == null ? null : is(o);
+		String option = is == null || is.getName() == null ? null : toDo(is.getName(), is.getActions(), var < 0);
+		return option == null ? null : new Found(is.getName(), null, o, option);
+	}
+
+	/** What to pick on a patch or a bird house from the options it has now, "Plant" on an empty patch, or null for nothing to do. */
+	static String toDo(String name, String[] actions, boolean house)
+	{
+		List<String> has = Stream.of(actions).filter(Objects::nonNull).collect(Collectors.toList());
+		if (house)
+		{
+			return HOUSE.stream().flatMap(want -> has.stream().filter(a -> RouteClick.plain(a).equals(want))).findFirst().orElse(null);
+		}
+		return has.stream().filter(a -> !IDLE.contains(RouteClick.plain(a))).findFirst()
+			.orElse(RouteClick.plain(name).endsWith("patch") ? "Plant" : null);
+	}
+
+	/* Everything standing within some tiles of a place. */
+	private List<TileObject> round(WorldPoint at, int tiles)
+	{
+		WorldView view = client.getTopLevelWorldView();
+		LocalPoint middle = LocalPoint.fromWorld(view, at);
+		if (middle == null)
+		{
+			return Collections.emptyList();
+		}
+		List<TileObject> out = new ArrayList<>();
+		Tile[][] all = view.getScene().getTiles()[at.getPlane()];
+		for (int x = Math.max(0, middle.getSceneX() - tiles); x <= Math.min(Constants.SCENE_SIZE - 1, middle.getSceneX() + tiles); x++)
+		{
+			for (int y = Math.max(0, middle.getSceneY() - tiles); y <= Math.min(Constants.SCENE_SIZE - 1, middle.getSceneY() + tiles); y++)
+			{
+				out.addAll(all[x][y] == null ? Collections.emptyList() : objects(all[x][y]));
+			}
+		}
+		return out;
 	}
 
 	private static List<TileObject> objects(Tile t)

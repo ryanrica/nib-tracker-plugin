@@ -35,6 +35,12 @@ class RouteSteps
 		{
 			return me.distanceTo(land) <= LANDED;
 		}
+
+		/** What to do, to read: only a teleport is called one. */
+		String say()
+		{
+			return name.startsWith("Take ") ? name : "Teleport: " + name;
+		}
 	}
 
 	/** How far along the player is: on the way, at the way in, or through it. */
@@ -79,6 +85,8 @@ class RouteSteps
 	private final String unknown;
 	/* A farm run's stop: the website picked its one teleport, so it's named whether or not RuneLite sees it carried, and unnumbered. */
 	boolean picked;
+	/* The teleport to use now, or null once one has been used. */
+	Way use;
 	private Way landed;
 	/* Which of that way's things to click is next, and whether the player has stood by it. */
 	private int next;
@@ -101,9 +109,10 @@ class RouteSteps
 		List<RouteClick> clicks = this.clicks;
 		List<String> before = new ArrayList<>();
 		Way way = landed != null ? landed : carriedOf(carried);
+		use = walk && landed == null ? way : null;
 		if (way != null)
 		{
-			before.add("Teleport: " + way.name);
+			before.add(way.say());
 			before.addAll(way.steps);
 			clicks = way.inside ? Collections.emptyList() : clicks;
 		}
@@ -219,11 +228,12 @@ class RouteSteps
 	static boolean carries(String way, Collection<String> items)
 	{
 		String item = plain(way.split(":")[0]);
-		return items.stream().map(RouteSteps::plain).anyMatch(i -> i.equals(item) || (item.startsWith("fairy ring") && RING_STAFFS.contains(i)));
+		return items.stream().map(RouteSteps::plain).anyMatch(i -> i.equals(item) || i.equals(item.replaceFirst(" tablet$", " teleport"))
+			|| item.equals("quetzal") && i.endsWith("quetzal whistle") || item.startsWith("fairy ring") && RING_STAFFS.contains(i));
 	}
 
 	/* Without charges, doses and notes in brackets. */
-	private static String plain(String name)
+	static String plain(String name)
 	{
 		return name.toLowerCase(Locale.ROOT).replaceAll("\\s*\\(.*$", "").replaceAll("\\s+\\d+$", "").trim();
 	}

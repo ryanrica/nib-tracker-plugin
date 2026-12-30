@@ -284,12 +284,12 @@ public class SentRunTest
 	}
 
 	private static final WorldPoint HARDWOODS = new WorldPoint(3706, 3836, 0), BY_VALLEY = new WorldPoint(3765, 3757, 0), BY_MEADOW = new WorldPoint(3679, 3815, 0),
-		MEADOW_TREE = new WorldPoint(3676, 3871, 0), PENDANT = new WorldPoint(3764, 3869, 0), AFAR = new WorldPoint(3200, 3200, 0);
+		MEADOW_TREE = new WorldPoint(3676, 3871, 0), PENDANT = new WorldPoint(3763, 3869, 1), BY_NORTH = new WorldPoint(3677, 3882, 0), AFAR = new WorldPoint(3200, 3200, 0);
 
 	/* A herb, then what's on Fossil Island, as the website sends it. */
 	private SentRun island()
 	{
-		RouteSteps.Way pendant = new RouteSteps.Way("Digsite pendant", PENDANT, Collections.singletonList("Run"));
+		RouteSteps.Way pendant = new RouteSteps.Way("Digsite pendant: Fossil Island", PENDANT, Collections.singletonList("Run"));
 		for (int i = 0; i < 3; i++)
 		{
 			add("Fossil Island", "hardwood", "ready");
@@ -317,18 +317,19 @@ public class SentRunTest
 	public void theHardwoodsArentSkippedByGoingPastThemOnTheIsland()
 	{
 		SentRun r = island();
-		assertEquals(4, r.stops.size());
+		assertEquals(5, r.stops.size());
 		walk(r, PENDANT, 3); // early, before the herb
-		assertEquals("Fossil Island", r.stop().name);
+		assertEquals("Verdant Valley", r.stop().name);
+		assertEquals("Take the Magic Mushtree to Verdant Valley", r.way(PENDANT).name);
 		walk(r, MEADOW_TREE, 1); // the mushtree they fancied, not the one that was next
+		assertEquals("Mushroom Meadow (north)", r.stop().name);
 		walk(r, HARDWOODS, 10);
+		assertEquals("Fossil Island", r.stop().name);
 		walk(r, BY_VALLEY, 8);
 		assertEquals("Verdant Valley", r.stop().name);
 		walk(r, AFAR, 1); // no saplings with them
-		assertEquals("0 of 4 done", r.count());
+		assertEquals("0 of 5 done", r.count());
 		assertEquals("Catherby", r.stop().name);
-		walk(r, MEADOW_TREE, 1);
-		assertTrue(Arrays.asList("Mushroom Meadow", "Fossil Island").contains(r.stop().name));
 		walk(r, HARDWOODS, 6);
 		assertEquals("Fossil Island", r.stop().name);
 		farm.removeIf(p -> p.kind.equals("hardwood"));
@@ -337,8 +338,9 @@ public class SentRunTest
 			add("Fossil Island", "hardwood", "growing");
 		}
 		walk(r, HARDWOODS, 4);
-		assertEquals("1 of 4 done", r.count());
-		assertEquals("Mushroom Meadow", r.stop().name); // the nearest thing left, not the herb across the sea
+		assertEquals("1 of 5 done", r.count());
+		assertEquals("Mushroom Meadow (south)", r.stop().name); // the nearest thing left, not the herb across the sea
+		assertNull(r.way(HARDWOODS)); // close enough to walk
 	}
 
 	@Test
@@ -348,21 +350,38 @@ public class SentRunTest
 		walk(r, PENDANT, 1);
 		walk(r, BY_VALLEY, 6);
 		house("Verdant Valley (Northeast)", NOW + 1);
+		walk(r, BY_VALLEY, 1);
+		assertEquals("2 bird houses: empty and refill (1 left) (now)", text(r).get(0));
 		house("Verdant Valley (Southwest)", NOW + 1);
 		walk(r, BY_VALLEY, 4);
+		assertEquals("Mushroom Meadow (north)", r.stop().name);
+		assertEquals("Take the Magic Mushtree to Mushroom Meadow", r.way(BY_VALLEY).name);
+		assertEquals("Mushroom Meadow", r.way(BY_VALLEY).clicks.get(0).pick);
 		walk(r, MEADOW_TREE, 1);
-		walk(r, BY_MEADOW, 6);
+		assertNull(r.way(MEADOW_TREE));
+		walk(r, BY_NORTH, 6);
 		house("Mushroom Meadow (North)", NOW + 1);
-		walk(r, BY_MEADOW, 1);
-		assertEquals("2 bird houses: empty and refill (1 left) (now)", text(r).get(0));
+		walk(r, BY_NORTH, 4);
 		walk(r, AFAR, 1);
-		assertEquals("1 of 4 done", r.count());
+		assertEquals("2 of 5 done", r.count());
 		walk(r, CATHERBY, 6);
 		patch("Catherby", "herb", "growing");
 		walk(r, CATHERBY, 4);
-		assertEquals("Mushroom Meadow", r.stop().name);
-		assertEquals("Digsite pendant", r.way(CATHERBY).name);
-		assertEquals("Mushtree to the Mushroom Meadow", r.way(BY_VALLEY).name);
+		walk(r, PENDANT, 1);
+		walk(r, BY_MEADOW, 6);
+		assertEquals("Bird house: empty and refill (now)", text(r).get(0));
+	}
+
+	@Test
+	public void theWayToTheIslandNamesTheMushtreeToTake()
+	{
+		SentRun r = island();
+		walk(r, CATHERBY, 6);
+		patch("Catherby", "herb", "growing");
+		walk(r, CATHERBY, 4);
+		assertEquals("Verdant Valley", r.stop().name);
+		assertEquals("Digsite pendant: Fossil Island", r.way(CATHERBY).name);
+		assertEquals("[Take the Magic Mushtree to Verdant Valley]", r.way(CATHERBY).steps.toString());
 	}
 
 	@Test

@@ -258,24 +258,26 @@ final class PatchPredictor
 	List<Routines.Patch> every()
 	{
 		List<Routines.Patch> out = new ArrayList<>();
-		for (Spot s : patches.values())
+		for (Map.Entry<String, Spot> e : patches.entrySet())
 		{
+			Spot s = e.getValue();
 			String kind = implKind.getOrDefault(s.impl, PatchGroups.COMPOST);
 			if (!NO_TRACK.equals(s.impl) && !PatchGroups.COMPOST.equals(kind))
 			{
-				out.add(unseen(s.region, s.name, kind));
+				out.add(unseen(s.region, s.name, kind, Integer.parseInt(e.getKey().substring(e.getKey().indexOf('.') + 1))));
 			}
 		}
-		BIRDHOUSE_SPACES.values().forEach(name -> out.add(unseen("Fossil Island", name, FarmPlan.BIRD_HOUSE)));
+		BIRDHOUSE_SPACES.forEach((var, name) -> out.add(unseen("Fossil Island", name, FarmPlan.BIRD_HOUSE, -var)));
 		return out;
 	}
 
 	/* A bird house that isn't among the player's is an empty one (see birdhouse). */
-	private Routines.Patch unseen(String region, String name, String kind)
+	private Routines.Patch unseen(String region, String name, String kind, int var)
 	{
 		Routines.Patch p = new Routines.Patch(region, name, "", "", FarmGroups.kindIcon(kind), 0, false);
 		finish(p, kind, "", 0, 0);
 		p.state = FarmPlan.BIRD_HOUSE.equals(kind) ? "empty" : "unknown";
+		p.var = var;
 		return p;
 	}
 

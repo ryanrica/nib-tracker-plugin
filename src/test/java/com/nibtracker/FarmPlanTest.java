@@ -51,14 +51,15 @@ public class FarmPlanTest
 		ids.add(patch("Lumbridge", "tree", "growing", 1, "Lumbridge Teleport"));
 		String order = order(ids);
 		assertTrue(order, order.endsWith(", Lumbridge 1, Taverley 1"));
-		assertEquals(4, plan.stops(ids, farm).size());
+		assertTrue(order, order.startsWith("Verdant Valley 2, Mushroom Meadow (north) 1, Mushroom Meadow (south) 1"));
+		assertEquals(5, plan.stops(ids, farm).size());
 		SentRun run = plan.run("Trees and bird houses", ids, farm, NOW);
-		assertEquals("0 of 4 done", run.count());
+		assertEquals("0 of 5 done", run.count());
 		assertEquals("", run.id);
 		run.trim(farm, NOW);
-		assertEquals("0 of 3 done", run.count());
+		assertEquals("0 of 4 done", run.count());
 		assertTrue(run.stop().jobs.toString(), run.stop().jobs.get(0).contains("bird houses"));
-		assertEquals("Digsite pendant", run.stop().way.name);
+		assertEquals("Digsite pendant: Fossil Island", run.stop().way.name);
 	}
 
 	@Test

@@ -9,6 +9,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import lombok.EqualsAndHashCode;
 import lombok.RequiredArgsConstructor;
 import net.runelite.api.coords.WorldPoint;
@@ -55,13 +56,12 @@ class SentRun
 	/* Ticks: how long to have been there for leaving to count, how long a finished stop stays, and longer when there is a
 	   gardener to pay. */
 	private static final int STAYED = 5, SETTLE = 3, PAYING = 25;
-	/* The four bird houses, which the website sends as one stop: two by each of these, with a mushtree between them. */
+	/* The four bird houses, which the website sends as one stop: two side by side in the valley, and two far apart in the meadow. */
 	private static final String HOUSES = "birdhouse", ISLAND = "Fossil Island", VALLEY = "Verdant Valley", MEADOW = "Mushroom Meadow";
-	private static final WorldPoint BY_VALLEY = new WorldPoint(3765, 3757, 0), BY_MEADOW = new WorldPoint(3679, 3815, 0);
-	private static final RouteSteps.Way MUSHTREE = new RouteSteps.Way("Mushtree to the " + MEADOW, new WorldPoint(3676, 3871, 0), Collections.emptyList());
+	private static final WorldPoint BY_VALLEY = new WorldPoint(3765, 3757, 0), BY_NORTH = new WorldPoint(3677, 3882, 0), BY_SOUTH = new WorldPoint(3679, 3815, 0);
 	private static final int BIRD_HOUSES = 4;
 	/* By the Farming Guild's west wall: https://oldschool.runescape.wiki/w/Seed_vault */
-	private static final WorldPoint VAULT = new WorldPoint(1247, 3740, 0);
+	static final WorldPoint VAULT = new WorldPoint(1247, 3740, 0);
 	/* These grow back after picking, so nothing has to be planted. */
 	private static final List<String> REGROW = Arrays.asList("bush", "cactus", "fruit_tree");
 	/* Where a patch's names start, after its region and kind. */
@@ -74,8 +74,8 @@ class SentRun
 	final String name;
 	final List<Stop> stops;
 	private final char[] state;
-	/* The teleport of the nearest other stop, for one that's reached on foot from it: only of use from further off. */
-	private final RouteSteps.Way[] beside;
+	/* The teleport to each stop from afar: its own, or for one that's reached on foot from another stop, that one's. */
+	private final RouteSteps.Way[] teleports;
 	/* Whether something was left to do at each stop since the run started. */
 	private final boolean[] open;
 	private int at;
@@ -108,11 +108,11 @@ class SentRun
 		state = new char[stops.size()];
 		Arrays.fill(state, TO_DO);
 		open = new boolean[stops.size()];
-		beside = stops.stream().map(s -> s.way == null || s.way == MUSHTREE ? nearest(s.place) : null).toArray(RouteSteps.Way[]::new);
+		teleports = stops.stream().map(s -> Mushtrees.then(s.way == null ? nearest(s.place) : s.way, s.place)).toArray(RouteSteps.Way[]::new);
 		go(0);
 	}
 
-	/** The website's stops, with its one for the bird houses as two. */
+	/** The website's stops, with its one for the bird houses as three. */
 	static List<Stop> split(List<Stop> stops)
 	{
 		List<Stop> out = new ArrayList<>();
@@ -123,22 +123,23 @@ class SentRun
 				out.add(s);
 				continue;
 			}
-			List<String> job = Collections.singletonList(s.jobs.get(0).replaceFirst("^" + BIRD_HOUSES + " ", BIRD_HOUSES / 2 + " "));
-			out.add(new Stop(VALLEY, BY_VALLEY, s.way, job, houses(VALLEY + " (Northeast)", VALLEY + " (Southwest)"), s.part));
-			out.add(new Stop(MEADOW, BY_MEADOW, MUSHTREE, job, houses(MEADOW + " (North)", MEADOW + " (South)"), s.part));
+			String job = s.jobs.get(0), one = job.replaceFirst("^" + BIRD_HOUSES + " bird houses", "Bird house").replaceFirst("bird houses$", "bird house");
+			out.add(new Stop(VALLEY, BY_VALLEY, s.way, Collections.singletonList(job.replaceFirst("^" + BIRD_HOUSES + " ", "2 ")), houses(VALLEY + " (Northeast)", VALLEY + " (Southwest)"), s.part));
+			out.add(new Stop(MEADOW + " (north)", BY_NORTH, s.way, Collections.singletonList(one), houses(MEADOW + " (North)"), s.part));
+			out.add(new Stop(MEADOW + " (south)", BY_SOUTH, s.way, Collections.singletonList(one), houses(MEADOW + " (South)"), s.part));
 		}
 		return out;
 	}
 
-	private static List<String[]> houses(String one, String other)
+	private static List<String[]> houses(String... names)
 	{
-		return Collections.singletonList(new String[]{ISLAND, HOUSES, one, other});
+		return Collections.singletonList(Stream.concat(Stream.of(ISLAND, HOUSES), Stream.of(names)).toArray(String[]::new));
 	}
 
 	/* The website's teleport to the stop nearest a place, without the steps from there; null when none is near. */
 	private RouteSteps.Way nearest(WorldPoint place)
 	{
-		return stops.stream().filter(s -> s.way != null && s.way != MUSHTREE && s.place.distanceTo(place) <= AWAY)
+		return stops.stream().filter(s -> s.way != null && s.place.distanceTo(place) <= AWAY)
 			.min(Comparator.comparingInt(s -> s.place.distanceTo(place)))
 			.map(s -> new RouteSteps.Way(s.way.name, s.way.land, Collections.emptyList())).orElse(null);
 	}
@@ -201,8 +202,15 @@ class SentRun
 	RouteSteps.Way way(WorldPoint me)
 	{
 		Stop s = stop();
-		boolean far = !fetching() && beside[at] != null && (me == null || me.distanceTo2D(s.place) > AWAY);
-		return far ? beside[at] : s.way;
+		if (fetching())
+		{
+			return s.way;
+		}
+		if (me != null && Mushtrees.island(me) && Mushtrees.island(s.place))
+		{
+			return Mushtrees.way(me, s.place);
+		}
+		return s.way != null || me == null || me.distanceTo2D(s.place) > AWAY ? teleports[at] : null;
 	}
 
 	boolean there()
@@ -365,27 +373,27 @@ class SentRun
 
 	/*
 	 * The stop to do from where the player is: the one they stand at, this one first, and otherwise this one while they're near
-	 * it or its teleport has just taken them. Away from it, the nearest one they're near takes its place; one they've left for
-	 * later only once they've come back ({@code arrived}), not as they walk off. Gone again without stopping, it's back to the
-	 * run's order.
+	 * it or its teleport has just taken them. Away from it, or taken near it by any other teleport or mushtree, the nearest one
+	 * takes its place; one they've left for later only once they've come back ({@code arrived}), not as they walk off. Gone
+	 * again without stopping, it's back to the run's order.
 	 */
 	private int by(WorldPoint me, boolean arrived)
 	{
-		int to = me.distanceTo(stops.get(at).place), best = at;
+		int to = Mushtrees.steps(me, stops.get(at).place), best = at;
 		if (to <= HERE)
 		{
 			return at;
 		}
-		RouteSteps.Way way = stops.get(at).way;
+		RouteSteps.Way way = teleports[at];
 		boolean landed = way != null && way.landed(me);
-		int near = to <= NEAR || landed ? HERE : NEAR;
+		int near = landed || to <= NEAR && !arrived ? HERE : Math.min(NEAR, to - 1);
 		if (strayed && here == 0 && !landed && me.distanceTo2D(stops.get(at).place) > AWAY && state[next(-1)] == TO_DO)
 		{
 			best = next(-1);
 		}
 		for (int i = 0; i < state.length; i++)
 		{
-			int far = me.distanceTo(stops.get(i).place);
+			int far = Mushtrees.steps(me, stops.get(i).place);
 			if (!over(i) && far <= near && (far <= HERE || arrived || state[i] == TO_DO))
 			{
 				near = far - 1;
@@ -414,6 +422,22 @@ class SentRun
 		return patches(patch, farm, now)[0] == 0;
 	}
 
+	private static boolean growing(Routines.Patch p, long now)
+	{
+		return "growing".equals(p.state) && !p.readyAt(now);
+	}
+
+	private static boolean picked(Routines.Patch p, long now)
+	{
+		return p.readyAt(now) && p.progress == 0 && REGROW.contains(p.kind);
+	}
+
+	/** Whether nothing is left to do with a patch: it's growing, or what was on it has been picked and grows back. */
+	static boolean done(Routines.Patch p, long now)
+	{
+		return growing(p, now) || picked(p, now);
+	}
+
 	/* How many of these patches are left to do, are growing, have been picked and grow back, and are known to RuneLite. */
 	private static int[] patches(String[] patch, List<Routines.Patch> farm, long now)
 	{
@@ -423,9 +447,8 @@ class SentRun
 			if (of(patch, p))
 			{
 				known++;
-				boolean ready = p.readyAt(now);
-				growing += "growing".equals(p.state) && !ready ? 1 : 0;
-				picked += ready && p.progress == 0 && REGROW.contains(p.kind) ? 1 : 0;
+				growing += growing(p, now) ? 1 : 0;
+				picked += picked(p, now) ? 1 : 0;
 			}
 		}
 		int all = patch.length > NAMED ? patch.length - NAMED : HOUSES.equals(patch[1]) ? BIRD_HOUSES : Math.max(1, known);
@@ -436,6 +459,25 @@ class SentRun
 	private static String kind(String k)
 	{
 		return "coral".equals(k) ? "seaweed" : k;
+	}
+
+	/** The patches to do now at this stop, as {region, kind} or with names; null when nothing is left. */
+	String[] todo()
+	{
+		return fetching() ? null : IntStream.range(0, left.length).filter(i -> left[i] > 0).mapToObj(i -> stops.get(at).patches.get(i)).findFirst().orElse(null);
+	}
+
+	/** Whether an item is what this stop's patches are planted with: "Mahogany sapling" for "then plant mahogany". */
+	boolean plants(String item)
+	{
+		Stop s = stops.get(at);
+		return IntStream.range(0, Math.min(left.length, s.jobs.size())).anyMatch(i -> left[i] > 0 && plants(s.jobs.get(i), item));
+	}
+
+	private static boolean plants(String job, String item)
+	{
+		String crop = item.toLowerCase(Locale.ROOT), of = crop.replaceFirst(" (sapling|seed|spore|bird house|logs)$", "");
+		return !of.equals(crop) && job.toLowerCase(Locale.ROOT).contains(of);
 	}
 
 	private static boolean pays(Stop s)
@@ -463,7 +505,7 @@ class SentRun
 			out.add(new RouteSteps.Line(s.jobs.get(0), false, now));
 			return out;
 		}
-		String lacks = now ? lacks(s) : "";
+		String lacks = now ? lacks() : "";
 		if (!lacks.isEmpty())
 		{
 			out.add(new RouteSteps.Line("Not with you: " + lacks, false, true));
@@ -482,12 +524,10 @@ class SentRun
 		return out;
 	}
 
-	/* What this stop's patches are planted with that isn't in the bag: "Mahogany sapling" for "then plant mahogany". */
-	private String lacks(Stop s)
+	/* What this stop's patches are planted with that isn't in the bag. */
+	private String lacks()
 	{
-		return missing.stream().filter(m -> IntStream.range(0, Math.min(left.length, s.jobs.size()))
-			.anyMatch(i -> left[i] > 0 && s.jobs.get(i).toLowerCase(Locale.ROOT).contains(m.toLowerCase(Locale.ROOT).replaceFirst(" (sapling|seed|spore|bird house|logs)$", ""))))
-			.map(m -> m.toLowerCase(Locale.ROOT)).collect(Collectors.joining(", "));
+		return missing.stream().filter(this::plants).map(m -> m.toLowerCase(Locale.ROOT)).collect(Collectors.joining(", "));
 	}
 
 	/** Every stop that's on the run, in order, and the seed vault while that comes first, for the panel. */

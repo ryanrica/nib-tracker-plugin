@@ -123,8 +123,8 @@ final class FarmPlan
 		while (!left.isEmpty())
 		{
 			Stop last = out.isEmpty() ? null : out.get(out.size() - 1);
-			Stop near = last == null ? null : left.stream().min(Comparator.comparingInt(s -> s.place.distanceTo(last.place))).orElse(null);
-			Stop next = near != null && near.place.distanceTo(last.place) <= NEAR ? near : left.get(0);
+			Stop near = last == null ? null : left.stream().min(Comparator.comparingInt(s -> Mushtrees.steps(last.place, s.place))).orElse(null);
+			Stop next = near != null && Mushtrees.steps(last.place, near.place) <= NEAR ? near : left.get(0);
 			left.remove(next);
 			out.add(next);
 		}
@@ -165,8 +165,11 @@ final class FarmPlan
 	private static RouteSteps.Way way(Stop s, List<Routines.Patch> farm)
 	{
 		return farm.stream().filter(p -> !p.travel.isEmpty() && s.ids.stream().anyMatch(id -> beside(id, p))).findFirst()
-			.map(p -> new RouteSteps.Way(p.travel, s.place, p.travelHow.isEmpty() ? Collections.emptyList() : Collections.singletonList(p.travelHow)))
-			.orElse(null);
+			.map(p -> {
+				RouteSteps.Way pendant = Mushtrees.pendant(p.travel);
+				return pendant != null && Mushtrees.island(s.place) ? pendant
+					: new RouteSteps.Way(p.travel, s.place, p.travelHow.isEmpty() ? Collections.emptyList() : Collections.singletonList(p.travelHow));
+			}).orElse(null);
 	}
 
 	/**

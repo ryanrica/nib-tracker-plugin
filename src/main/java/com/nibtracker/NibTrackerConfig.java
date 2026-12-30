@@ -88,7 +88,7 @@ public interface NibTrackerConfig extends Config
 	@ConfigItem(
 		keyName = "routeOutline",
 		name = "Outline what to click",
-		description = "While a place from the website is being shown, outline who or what to click on the way when you get close: a boat, a cave, a ladder. It stops once you're at the boss.",
+		description = "While a place from the website is being shown, outline what to click next: your teleport and its option in the menu, a boat, a cave, a ladder, and on a farm run each patch, bird house and the seed vault. It stops once you're at the boss.",
 		position = 5
 	)
 	default boolean routeOutline()

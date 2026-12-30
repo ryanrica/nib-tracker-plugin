@@ -39,6 +39,8 @@ public class SentRouteTest
 	private WorldPoint me = new WorldPoint(3200, 3200, 0);
 	private final Map<String, WorldPoint> near = new HashMap<>();
 	private List<RouteClick> outlined = Collections.emptyList();
+	private final List<Routines.Patch> every = PatchPredictor.load(new com.google.gson.Gson()).every();
+	private boolean cave;
 	private final Set<String> on = new HashSet<>(Collections.singletonList("Shortest Path"));
 	private final Map<String, String> settings = new HashMap<>();
 
@@ -80,7 +82,7 @@ public class SentRouteTest
 		{
 			pins.remove(p);
 		}
-	}, null, null, null, null, null, new NibTrackerConfig()
+	}, null, null, null, null, null, null, new NibTrackerConfig()
 	{
 		@Override
 		public boolean routeSteps()
@@ -155,6 +157,12 @@ public class SentRouteTest
 		{
 			return me;
 		}
+
+		@Override
+		boolean inCave()
+		{
+			return cave;
+		}
 	};
 
 	private static SentRun.Stop stop(String name, WorldPoint at)
@@ -174,7 +182,7 @@ public class SentRouteTest
 		WorldPoint catherby = new WorldPoint(2813, 3463, 0), ardougne = new WorldPoint(2670, 3374, 0);
 		on.clear();
 		List<Routines.Patch> farm = new ArrayList<>();
-		route.patches(() -> farm, () -> items);
+		route.patches(() -> farm, () -> every, () -> items);
 		assertFalse(route.show(new SentRun("a", "Herb run", Arrays.asList(stop("Catherby", catherby), stop("Ardougne", ardougne)))));
 		assertEquals("Herb run | Catherby 0 of 2 done | Teleport: Catherby tablet (now) | Run to the patch | Herb: pick, then plant ranarr | Next: Ardougne", box);
 		assertEquals("RouteProgress(run=Herb run, place=Catherby, step=Teleport: Catherby tablet, done=0, total=2)", route.progress().toString());
@@ -206,7 +214,7 @@ public class SentRouteTest
 	public void aRunGoesByTheSeedVaultForWhatIsThere()
 	{
 		on.clear();
-		route.patches(Collections::emptyList, () -> items);
+		route.patches(Collections::emptyList, () -> every, () -> items);
 		items.put(InventoryID.BANK, Collections.singletonMap(20, 1L));
 		items.put(InventoryID.SEED_VAULT, Collections.singletonMap(10, 5L));
 		route.show(new SentRun("a", "Herb run", Collections.singletonList(stop("Catherby", new WorldPoint(2813, 3463, 0)))));
@@ -220,6 +228,51 @@ public class SentRouteTest
 		assertTrue(route.stops().get(0).now);
 		route.clear();
 		assertTrue(route.stops().isEmpty() && route.bag().isEmpty());
+	}
+
+	private String outlines()
+	{
+		return outlined.stream().map(c -> c.var != 0 ? String.valueOf(c.var) : c.name + " " + c.option + (c.pick == null ? "" : " " + c.pick)).collect(Collectors.joining(", "));
+	}
+
+	@Test
+	public void aRunOutlinesTheVaultThenThePatchesLeftToDo()
+	{
+		List<Routines.Patch> farm = new ArrayList<>();
+		route.patches(() -> farm, () -> every, () -> items);
+		items.put(InventoryID.BANK, Collections.emptyMap());
+		items.put(InventoryID.SEED_VAULT, Collections.singletonMap(10, 5L));
+		WorldPoint falador = new WorldPoint(3055, 3308, 0);
+		route.show(new SentRun("a", "Herb run", Collections.singletonList(new SentRun.Stop("Falador", falador, null, Arrays.asList("2 allotments: plant", "Herb: plant"),
+			Arrays.asList(new String[]{"Falador", "allotment"}, new String[]{"Falador", "herb"}), null))));
+		route.bring(Map.of(4, 10));
+		route.tick();
+		assertEquals("seed vault open", outlines());
+		items.put(InventoryID.INV, Map.of(10, 5L));
+		me = falador;
+		route.tick();
+		assertEquals(2, outlined.size());
+		Routines.Patch one = every.stream().filter(p -> p.region.equals("Falador") && p.kind.equals("allotment")).findFirst().get();
+		Routines.Patch grows = new Routines.Patch(one.region, one.name, "", "", 0, Long.MAX_VALUE, false);
+		grows.kind = "allotment";
+		farm.add(grows);
+		route.tick();
+		assertEquals(every.stream().filter(p -> p.region.equals("Falador") && p.kind.equals("herb")).map(p -> String.valueOf(p.var)).collect(Collectors.joining()), outlines());
+	}
+
+	@Test
+	public void hesporiIsThroughItsCave()
+	{
+		route.patches(Collections::emptyList, () -> every, () -> items);
+		me = new WorldPoint(1235, 3727, 0);
+		route.show(new SentRun("a", "Hespori", Collections.singletonList(new SentRun.Stop("Farming Guild", new WorldPoint(1232, 3723, 0), null, Collections.singletonList("Hespori: fight it"),
+			Collections.singletonList(new String[]{"Farming Guild", "hespori"}), null))));
+		route.tick();
+		assertEquals("cave enter", outlines());
+		cave = true;
+		route.tick();
+		assertEquals("7908", outlines());
+		assertNull(outlined.get(0).at);
 	}
 
 	@Test

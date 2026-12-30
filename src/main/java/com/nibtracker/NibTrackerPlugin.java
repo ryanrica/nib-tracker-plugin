@@ -158,6 +158,9 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 	private RouteClickOverlay routeClickOverlay;
 
 	@Inject
+	private RouteScreenOverlay routeScreenOverlay;
+
+	@Inject
 	private ChatMessageManager chatMessages;
 
 	private NavigationButton goalsButton;
@@ -239,9 +242,10 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 		overlayManager.add(goalOverlay);
 		routeOverlay.onClear(() -> clientThread.invoke(sends::clearRoute));
 		routeOverlay.onNext(() -> clientThread.invoke(sends::nextStop));
-		sentRoute.patches(goals::patches, goals::items);
+		sentRoute.patches(goals::patches, goals::all, goals::items);
 		overlayManager.add(routeOverlay);
 		overlayManager.add(routeClickOverlay);
+		overlayManager.add(routeScreenOverlay);
 		ticker = executor.scheduleWithFixedDelay(this::tick, 2, 1, TimeUnit.SECONDS);
 		if (client.getGameState() == GameState.LOGGED_IN)
 		{
@@ -261,6 +265,7 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 		overlayManager.remove(goalOverlay);
 		overlayManager.remove(routeOverlay);
 		overlayManager.remove(routeClickOverlay);
+		overlayManager.remove(routeScreenOverlay);
 		goalsButton = null;
 		for (Object t : trackers())
 		{
@@ -279,7 +284,7 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 
 	private Object[] trackers()
 	{
-		return new Object[]{progress, slayer, trips, containers, grandExchange, collectionLog, goals, sends, sentSetup};
+		return new Object[]{progress, slayer, trips, containers, grandExchange, collectionLog, goals, sends, sentSetup, routeScreenOverlay};
 	}
 
 	/** The panel's toolbar icon: the Nib Tracker logo (64 px in the jar, shown at 18 px). */

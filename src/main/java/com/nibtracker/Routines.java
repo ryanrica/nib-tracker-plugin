@@ -83,6 +83,8 @@ final class Routines
 		String travelItem = "";
 		/* empty, growing, ready, diseased, dead or unknown, from Nib Tracker; "growing" or "ready" when the feed has none. */
 		String state;
+		/* Where the game keeps it (see RouteClick.var); only on the patches from PatchPredictor.every. */
+		int var;
 		/* How far it has grown, 0 to 1; -1 when unknown. */
 		double progress = -1;
 

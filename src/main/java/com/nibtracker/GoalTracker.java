@@ -616,6 +616,12 @@ class GoalTracker
 		return predictor == null ? Collections.emptyList() : predictor.predict(farmingTracker.entries(), System.currentTimeMillis());
 	}
 
+	/** Client thread. Every patch there is, with where the game keeps it; none before the tables are read. */
+	List<Routines.Patch> all()
+	{
+		return all;
+	}
+
 	/** Client thread. How many of each item the bank, the seed vault, the bag and what's worn held when last seen, by InventoryID. */
 	Map<Integer, Map<Integer, Long>> items()
 	{
