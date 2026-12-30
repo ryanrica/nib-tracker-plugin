@@ -71,7 +71,8 @@ task, a patch or a whole kind of patch. **On-screen style** in the settings pick
 A route or a farm run follows the same setting: the step to do now on one line, or (Detailed) that with the place, what comes after and how
 far along you are. Hover over anything for the rest. Finished goals, and daily tasks once they're done, leave the screen by
 themselves. Hold Alt to move it, and pick the size in the settings. Favourite patches show as one for each
-kind, such as herbs. Right-click something in the panel again to take it off.
+kind, such as herbs, once they're ready; **Farm timers on screen** in the settings shows the ones still growing too. When every patch of a
+run is ready again you get one notification. Right-click something in the panel again to take it off.
 
 Finished daily tasks get the same pop-up and chat message as goals.
 
@@ -118,7 +119,8 @@ Tracker** on). Then press **Send to RuneLite** in Nib Tracker and click back int
   what to pick and plant there and which stop comes next. It goes on by itself once every patch there is growing again (from
   RuneLite's own Time Tracking plugin, so keep that on). It follows where you are: go near any stop of the run and that's the
   one to do, and a place you leave with something undone, such as the last bird house, comes round again until it's done or you
-  press **Next stop**. What's in your bank or the Farming Guild's seed vault comes first, so you don't set off without your saplings.
+  press **Next stop**. What to click next is outlined: the teleport in your bag and its option, the magic mushtree and the place in its
+  menu, each bird house, the seed vault and the way in to Hespori. What's in your bank or the Farming Guild's seed vault comes first, so you don't set off without your saplings.
   When you sent several runs in one, such as herbs and then trees, the box names and counts the one you're on, and the chat says when the next one starts.
   Shift and right-click the box for **Next stop** or **Clear**. A restart of RuneLite within half an hour of sending carries on where you were.
 - **A gear setup** becomes a tag tab in your bank, through RuneLite's own **Bank Tags** plugin, and opens the next time your
