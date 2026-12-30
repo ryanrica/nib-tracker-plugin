@@ -50,6 +50,7 @@ import net.runelite.client.chat.ChatColorType;
 import net.runelite.client.chat.ChatMessageBuilder;
 import net.runelite.client.chat.ChatMessageManager;
 import net.runelite.client.chat.QueuedMessage;
+import net.runelite.client.Notifier;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.game.ItemManager;
@@ -101,6 +102,9 @@ class GoalTracker
 	private FarmingTracker farmingTracker;
 
 	@Inject
+	private Notifier notifier;
+
+	@Inject
 	private Gson gson;
 
 	/* The id the current Slayer task has in the panel and on screen. */
@@ -136,6 +140,8 @@ class GoalTracker
 	private final Map<String, Long> tickedOff = new HashMap<>();
 	/* Whether each daily task was due when last looked at, so one getting done can have a pop-up. */
 	private final Map<String, Boolean> dailyWasDue = new HashMap<>();
+	/* Whether everything in each farm run was ready when last looked at (see PatchGroups.justReady). */
+	private final Map<String, Boolean> runWasReady = new HashMap<>();
 	/* Titles in on-screen hover text. */
 	private static final Color TIP_TITLE = new Color(0xFF, 0x98, 0x1F);
 	private long lastMinute;
@@ -358,6 +364,7 @@ class GoalTracker
 		wasDone.clear();
 		signalSent.clear();
 		dailyWasDue.clear();
+		runWasReady.clear();
 		misc = null;
 		miscSent = null;
 		royalTrouble = null;
@@ -516,6 +523,7 @@ class GoalTracker
 		long now = System.currentTimeMillis();
 		GoalsPanel.Extras extras = extras(now, pins, onScreen, rows);
 		extras.latest.addAll(latestGoals(rows, extras.favourites, now / 1000));
+		onScreen.removeIf(e -> e.waiting && !config.screenTimers());
 		overlay.set(onScreen);
 		refreshPanel(rows, extras);
 	}
@@ -711,6 +719,14 @@ class GoalTracker
 		List<Routines.Run> runs = OwnRuns.of(x.favourites);
 		runs.addAll(feedRuns);
 		x.farmRuns.addAll(PatchGroups.of(farm, runs, x.list(Favourites.HIDDEN_RUNS), now));
+		if (localFarming())
+		{
+			String ready = PatchGroups.justReady(x.farmRuns, runWasReady).stream().filter(g -> !x.list(Favourites.HIDDEN_RUNS).contains(g.key)).map(g -> g.name).collect(Collectors.joining(", "));
+			if (!ready.isEmpty())
+			{
+				notifier.notify(config.runReady(), "Ready to farm again: " + ready);
+			}
+		}
 		if (plan != null)
 		{
 			every = FarmRows.every(farm, FarmRows.travels(all, feedUnseen, skip));
@@ -791,9 +807,11 @@ class GoalTracker
 			}
 			String detail = !readyNow.isEmpty() ? "Ready: " + readyNow.stream().map(p -> p.region).distinct().collect(Collectors.joining(", "))
 				: next == null ? "" : "Next: " + next.region + ", " + next.crop;
-			onScreen.add(new GoalOverlay.Entry(LEGACY_BOX + FARMING, skillIcons.getSkillImage(Skill.FARMING, true), "Farming",
+			GoalOverlay.Entry e = new GoalOverlay.Entry(LEGACY_BOX + FARMING, skillIcons.getSkillImage(Skill.FARMING, true), "Farming",
 				!readyNow.isEmpty() ? readyNow.size() + " ready" : next == null ? "Growing" : Routines.left(next.readyAt - now), detail,
-				-1, !readyNow.isEmpty(), tip.toString()));
+				-1, !readyNow.isEmpty(), tip.toString());
+			e.waiting = next != null;
+			onScreen.add(e);
 		}
 		// One kind of patch on screen (Herbs, say): how many are ready, and the run to do them in, with each stop's teleport.
 		for (String pin : pins)
@@ -1012,8 +1030,10 @@ class GoalTracker
 		{
 			tip.append("</br>").append(Text.escapeJagex(p.travelHow));
 		}
-		return new GoalOverlay.Entry(box, icon, FarmRows.title(p), FarmRows.status(p, now), FarmRows.sub(p.region, p.name, p.travel),
+		GoalOverlay.Entry e = new GoalOverlay.Entry(box, icon, FarmRows.title(p), FarmRows.status(p, now), FarmRows.sub(p.region, p.name, p.travel),
 			ready ? 1 : p.progress, ready, tip.toString());
+		e.waiting = !ready && !p.needsAttention();
+		return e;
 	}
 
 	/** The Farming Guild contract on the game screen, whatever crop it is now. */
@@ -1026,7 +1046,9 @@ class GoalTracker
 		{
 			tip.append("</br>").append(Text.escapeJagex(v.sub));
 		}
-		return new GoalOverlay.Entry(box, icon, v.title, v.value, v.sub, v.progress, v.ready, tip.toString());
+		GoalOverlay.Entry e = new GoalOverlay.Entry(box, icon, v.title, v.value, v.sub, v.progress, v.ready, tip.toString());
+		e.waiting = v.progress >= 0 && !v.ready && !v.attention;
+		return e;
 	}
 
 	/** One daily task on the game screen, with its item: how many it gives (in green) while it's due, or when it resets. */
@@ -1117,7 +1139,9 @@ class GoalTracker
 		BufferedImage icon = item > 0 ? itemManager.getImage(item) : skillIcons.getSkillImage(Skill.FARMING, true);
 		String value = !ready.isEmpty() ? ready.size() + " ready" : next == null ? FarmRows.idle(ps) : Routines.left(next.readyAt - now);
 		String detail = route.length() > 0 ? route.toString() : next == null ? "" : "Next: " + next.region;
-		return new GoalOverlay.Entry(box, icon, kind, value, detail, FarmRows.readyShare(ps, now), !ready.isEmpty(), tip.toString());
+		GoalOverlay.Entry e = new GoalOverlay.Entry(box, icon, kind, value, detail, FarmRows.readyShare(ps, now), !ready.isEmpty(), tip.toString());
+		e.waiting = ready.isEmpty() && ps.stream().noneMatch(Routines.Patch::needsAttention) || ps.stream().anyMatch(p -> FarmRows.growing(p) && !FarmRows.ready(p, now));
+		return e;
 	}
 
 	/** A daily task that's just been done: the same pop-up and chat line as a goal. */

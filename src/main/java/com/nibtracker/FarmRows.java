@@ -16,6 +16,9 @@ import java.util.stream.Stream;
 /** What a farm patch row says, and the Farming tab picker's ticking and saving. Pure, so it can be tested. */
 final class FarmRows
 {
+	/* RuneLite only knows a patch once the player has been near it. */
+	static final String UNSEEN = "Not checked yet";
+
 	private FarmRows()
 	{
 	}
@@ -89,7 +92,7 @@ final class FarmRows
 		return all == 0 ? 0 : (double) ps.stream().filter(p -> ready(p, now)).count() / all;
 	}
 
-	/** What a group says when nothing is ready or timed: Growing, or else Diseased, Dead, Empty or Unknown. */
+	/** What a group says when nothing is ready or timed: Growing, or else Diseased, Dead, Empty or Not checked yet. */
 	static String idle(List<Routines.Patch> ps)
 	{
 		if (anyGrowing(ps))
@@ -103,10 +106,10 @@ final class FarmRows
 				return Character.toUpperCase(state.charAt(0)) + state.substring(1);
 			}
 		}
-		return "Unknown";
+		return UNSEEN;
 	}
 
-	/** The row's value: Diseased, Dead, Ready, Empty, Unknown, the time left, or Growing when there's no timer. */
+	/** The row's value: Diseased, Dead, Ready, Empty, Not checked yet, the time left, or Growing when there's no timer. */
 	static String status(Routines.Patch p, long now)
 	{
 		if ("diseased".equals(p.state))
@@ -127,7 +130,7 @@ final class FarmRows
 		}
 		if ("unknown".equals(p.state))
 		{
-			return "Unknown";
+			return UNSEEN;
 		}
 		return p.readyAt > now ? Routines.left(p.readyAt - now) : "Growing";
 	}

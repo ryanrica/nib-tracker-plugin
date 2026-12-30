@@ -121,6 +121,12 @@ final class PatchGroups
 		return out;
 	}
 
+	/** The runs that have become ready to do again: everything growing in them has grown since {@code was}, which is kept up to date here. */
+	static List<Group> justReady(List<Group> runs, Map<String, Boolean> was)
+	{
+		return runs.stream().filter(g -> g.total > 0 && Boolean.FALSE.equals(was.put(g.key, g.ready == g.total)) && g.ready == g.total).collect(Collectors.toList());
+	}
+
 	private static Group group(String key, String name, String kind, List<Routines.Patch> ps, long now)
 	{
 		Group g = new Group(key, name);

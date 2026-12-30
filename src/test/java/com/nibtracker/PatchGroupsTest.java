@@ -5,7 +5,9 @@ import static org.junit.Assert.assertTrue;
 import com.google.gson.JsonParser;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 import org.junit.Test;
 
@@ -46,6 +48,18 @@ public class PatchGroupsTest
 		assertTrue(PatchGroups.of(Arrays.asList(
 			patch("tree", "tree", "Trees", "empty", 0),
 			patch("herb", "compost", "Compost", "ready", 0)), NOW).isEmpty());
+	}
+
+	@Test
+	public void saysOnceWhenAWholeRunIsReadyAgain()
+	{
+		Map<String, Boolean> was = new HashMap<>();
+		List<Routines.Patch> farm = Arrays.asList(patch("hardwood", "hardwood", "Hardwoods", "growing", NOW + MIN), patch("hardwood", "hardwood", "Hardwoods", "growing", NOW + 2 * MIN),
+			patch("herb", "herb", "Herbs", "ready", 0));
+		assertEquals("", names(PatchGroups.justReady(PatchGroups.of(farm, NOW), was))); // the herbs were ready when they logged in
+		assertEquals("", names(PatchGroups.justReady(PatchGroups.of(farm, NOW + MIN), was)));
+		assertEquals("Hardwoods 2/2", names(PatchGroups.justReady(PatchGroups.of(farm, NOW + 2 * MIN), was)));
+		assertEquals("", names(PatchGroups.justReady(PatchGroups.of(farm, NOW + 3 * MIN), was)));
 	}
 
 	@Test

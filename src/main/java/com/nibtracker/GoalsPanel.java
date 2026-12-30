@@ -1648,7 +1648,7 @@ class GoalsPanel extends PluginPanel
 		c.progress = p.progress;
 		c.barDone = p.ready;
 		c.sub = FarmRows.sub(p.place, p.name, p.travel);
-		c.tooltip = p.travelHow.isEmpty() ? null : tip(p.crop, p.travelHow);
+		c.tooltip = p.status.equals(FarmRows.UNSEEN) ? tip(p.crop, "Go to it once, and RuneLite will know what's growing there") : p.travelHow.isEmpty() ? null : tip(p.crop, p.travelHow);
 		c.menu = patchMenu(x, p);
 		c.starMenu = true;
 		return c;

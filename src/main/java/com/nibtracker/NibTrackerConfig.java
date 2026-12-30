@@ -5,6 +5,7 @@ import net.runelite.client.config.Config;
 import net.runelite.client.config.ConfigGroup;
 import net.runelite.client.config.ConfigItem;
 import net.runelite.client.config.ConfigSection;
+import net.runelite.client.config.Notification;
 
 @ConfigGroup(NibTrackerConfig.GROUP)
 public interface NibTrackerConfig extends Config
@@ -323,6 +324,18 @@ public interface NibTrackerConfig extends Config
 	default OverlaySize overlaySize()
 	{
 		return OverlaySize.SMALL;
+	}
+
+	@ConfigItem(keyName = "screenTimers", name = "Farm timers on screen", description = "Also show the farm patches and runs you've put on the game screen while they're still growing, with the time left. Off, each comes back once all of it is ready.", section = goals, position = 35)
+	default boolean screenTimers()
+	{
+		return false;
+	}
+
+	@ConfigItem(keyName = "runReady", name = "Farm run ready", description = "Tell you once when everything in a farm run has grown, such as your herbs, bird houses or hardwoods", section = goals, position = 35)
+	default Notification runReady()
+	{
+		return Notification.ON;
 	}
 
 	@ConfigItem(keyName = "dailiesPanel", name = "Daily tasks in the panel", description = "List the daily tasks you've switched on in Nib Tracker, and tick them off from the side panel", section = goals, position = 36)

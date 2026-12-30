@@ -65,7 +65,6 @@ class SentRoute
 	private static final RouteClick VAULT = new RouteClick("Seed vault", "Open", SentRun.VAULT, null);
 	private static final RouteClick CAVE = new RouteClick("Cave", "Enter", new WorldPoint(1231, 3728, 0), null);
 	private static final int IN_CAVE = 5021;
-	private static final String HESPORI = "hespori";
 
 	private final Client client;
 	private final EventBus eventBus;
@@ -408,7 +407,7 @@ class SentRoute
 		{
 			return run.stop().place == SentRun.VAULT ? with(VAULT) : toClick;
 		}
-		if (todo[1].equals(HESPORI) && !inCave())
+		if (todo[1].equals(FarmPlan.HESPORI) && !inCave())
 		{
 			return with(CAVE);
 		}

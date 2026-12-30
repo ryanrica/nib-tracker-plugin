@@ -88,6 +88,15 @@ public class FarmPlanTest
 		assertEquals("Gnome Stronghold 2, Lumbridge 1, Ardougne 1", order(Arrays.asList(herb, one, two, patch("Gnome Stronghold", "fruit_tree", "ready", 7, ""))));
 	}
 
+	@Test
+	public void hesporiIsAFightOfItsOwnAndComesFirst()
+	{
+		String herb = patch("Farming Guild", "herb", "ready", 1, "Skills necklace"), tree = patch("Lumbridge", "tree", "ready", 2, ""), hespori = patch("Farming Guild", "hespori", "ready", 3, "Skills necklace");
+		assertEquals("Hespori 1, Farming Guild 1, Lumbridge 1", order(Arrays.asList(tree, herb, hespori)));
+		assertEquals("[Hespori: fight it once it's grown, then plant its seed, Then bank your fighting gear before the rest]",
+			plan.run("Mix", Arrays.asList(tree, herb, hespori), farm, NOW).stop().jobs.toString());
+	}
+
 	private static List<Routines.Patch> all()
 	{
 		return PatchPredictor.load(new Gson()).every();

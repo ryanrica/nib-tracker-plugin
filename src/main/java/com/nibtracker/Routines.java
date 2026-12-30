@@ -379,7 +379,7 @@ final class Routines
 
 	/**
 	 * A region's line: how many are ready, or how long until the next growing one is; with neither, Growing, Diseased,
-	 * Dead, Empty or Unknown (a timer on a patch that isn't growing means nothing).
+	 * Dead, Empty or Not checked yet (a timer on a patch that isn't growing means nothing).
 	 */
 	static String summary(List<Patch> patches, long now)
 	{

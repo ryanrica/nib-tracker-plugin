@@ -25,12 +25,12 @@ import net.runelite.api.coords.WorldPoint;
 
 /**
  * The way round any set of patches as one farm run: patches beside one another are one stop, the stops that use up the most
- * saplings and bird houses go first, as those don't stack, then in the order Nib Tracker plans one run over every kind of patch.
+ * saplings and bird houses go first, as those don't stack, but after Hespori, which is a fight with its own gear, then in the order Nib Tracker plans one run over every kind of patch.
  * A stop a short walk from another comes right after it. Pure, so it can be tested.
  */
 final class FarmPlan
 {
-	static final String BIRD_HOUSE = "birdhouse";
+	static final String BIRD_HOUSE = "birdhouse", HESPORI = "hespori";
 
 	/** Patches done from one spot: what it's called, where it is, and which they are. */
 	static final class Stop
@@ -109,16 +109,16 @@ final class FarmPlan
 		for (String id : sorted)
 		{
 			Stop at = place(id);
-			Stop stop = left.stream().filter(s -> region(s.ids.get(0)).equals(region(id)) && s.place.distanceTo(at.place) <= BESIDE).findFirst().orElse(null);
+			Stop stop = left.stream().filter(s -> region(s.ids.get(0)).equals(region(id)) && fight(s) == HESPORI.equals(kind(id)) && s.place.distanceTo(at.place) <= BESIDE).findFirst().orElse(null);
 			if (stop == null)
 			{
-				stop = new Stop(at.name, at.place, order.get(id));
+				stop = new Stop(HESPORI.equals(kind(id)) ? "Hespori" : at.name, at.place, order.get(id));
 				left.add(stop);
 			}
-			stop.name = stop.name.equals(at.name) ? stop.name : region(id);
+			stop.name = stop.name.equals(at.name) || HESPORI.equals(kind(id)) ? stop.name : region(id);
 			stop.ids.add(id);
 		}
-		left.sort(Comparator.comparingLong(s -> -s.ids.stream().filter(p -> ONE_EACH.contains(kind(p))).count()));
+		left.sort(Comparator.comparing((Stop s) -> !fight(s)).thenComparingLong(s -> -s.ids.stream().filter(p -> ONE_EACH.contains(kind(p))).count()));
 		List<Stop> out = new ArrayList<>();
 		while (!left.isEmpty())
 		{
@@ -129,6 +129,11 @@ final class FarmPlan
 			out.add(next);
 		}
 		return out;
+	}
+
+	private static boolean fight(Stop s)
+	{
+		return HESPORI.equals(kind(s.ids.get(0)));
 	}
 
 	/** Those stops as a run to follow. With no id, as the website doesn't know it. */
@@ -154,6 +159,10 @@ final class FarmPlan
 				of.forEach(p -> patch.add(name(p)));
 				patches.add(patch.toArray(new String[0]));
 			});
+			if (fight(s))
+			{
+				jobs.add("Then bank your fighting gear before the rest");
+			}
 			boolean walk = last != null && (last.place.distanceTo(s.place) <= WALK || last.order == s.order);
 			out.add(new SentRun.Stop(s.name, s.place, walk ? null : way(s, farm), jobs, patches, null));
 			last = s;
@@ -217,6 +226,10 @@ final class FarmPlan
 		if (BIRD_HOUSE.equals(kind))
 		{
 			return (ids.size() == 1 ? "Bird house" : ids.size() + " bird houses") + ": empty, rebuild and add seeds";
+		}
+		if (HESPORI.equals(kind))
+		{
+			return "Hespori: fight it once it's grown, then plant its seed";
 		}
 		boolean unseen = ps.stream().anyMatch(p -> "unknown".equals(p.state));
 		List<String> crops = ps.stream().map(FarmRows::title).distinct().collect(Collectors.toList());

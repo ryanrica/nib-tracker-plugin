@@ -51,6 +51,8 @@ class GoalOverlay extends Overlay
 		final String tooltip;
 		/* The value for a small square: up to its first " · " ("Ready · then see Jane..." is "Ready"), in a few letters. */
 		final String shortValue;
+		/* A farm patch or run that's only waiting to grow: off the screen unless the player wants timers there. */
+		boolean waiting;
 		/* What Classic says beside the icon: Due, 3 ready, 12m. */
 		String words;
 
@@ -89,7 +91,7 @@ class GoalOverlay extends Overlay
 	private static final int ACROSS = 4;
 	/* Words too long for a square. */
 	private static final Map<String, String> SHORT = Map.of("Not started", "To do", "In progress", "Begun", "Topped up", "Full",
-		"Diseased", "Sick", "Growing", "Grows", "Unknown", "?");
+		"Diseased", "Sick", "Growing", "Grows", FarmRows.UNSEEN, "?");
 
 	private final Client client;
 	private final TooltipManager tooltips;
