@@ -77,6 +77,18 @@ public class SiteSendsTest
 		}
 
 		@Override
+		public String sentBring()
+		{
+			return keptBring;
+		}
+
+		@Override
+		public void sentBring(String bring)
+		{
+			keptBring = bring;
+		}
+
+		@Override
 		public String sentRun()
 		{
 			return keptRun;
@@ -101,7 +113,7 @@ public class SiteSendsTest
 		}
 	};
 
-	private String keptPath;
+	private String keptPath, keptBring = "";
 	private final java.util.Set<String> plugins = new java.util.HashSet<>();
 	private boolean there;
 	private String next;
@@ -120,7 +132,7 @@ public class SiteSendsTest
 			}
 			done.accept(answer == null ? null : json(answer));
 		}
-	}, config, executor, new SentRoute(null, null, null, null, null, null, null, null, null, null)
+	}, config, executor, new SentRoute(null, null, null, null, null, null, null, null, null, null, null)
 	{
 		@Override
 		boolean show(String name, WorldPoint to, List<RouteSteps.Way> ways, RouteClick.End end)
@@ -181,9 +193,10 @@ public class SiteSendsTest
 		}
 
 		@Override
-		void bring(Map<Integer, Integer> cells)
+		void bring(List<RunBag.Pack> packs, Map<Integer, Integer> cells)
 		{
-			did.add("bring " + cells);
+			did.add("bring " + cells + packs.stream().map(p -> " " + p.parts + p.things.stream().map(t -> t.count + "x" + t.item + " " + t.kind).collect(java.util.stream.Collectors.toList()))
+				.collect(java.util.stream.Collectors.joining()));
 		}
 
 		@Override
@@ -517,6 +530,26 @@ public class SiteSendsTest
 		answer = reply(ROUTE);
 		restart();
 		assertTrue(did.toString(), did.stream().noneMatch(s -> s.startsWith("bring")));
+	}
+
+	@Test
+	public void aRunsSetupSaysHowManyToBringAndARestartKeepsIt()
+	{
+		String bring = "\"bring\":[{\"for\":[\"Herb run\"],\"items\":[[21483,7],[563,40,1],[5341,1,2],[5,0],[6,1,9]]}],\"items\"", setup = SETUP.replace("\"items\"", "\"tab\":\"Herb run\"," + bring);
+		String want = "bring {4=8} [Herb run][7x21483 BAG, 40x563 RUNE, 1x5341 REMINDER]";
+		answer = reply(setup, RUN);
+		focus(true);
+		assertTrue(did.toString(), did.contains(want));
+		did.clear();
+		answer = reply(RUN);
+		restart();
+		assertTrue(did.toString(), did.contains(want));
+		did.clear();
+		answer = reply(SETUP, RUN); // another setup's
+		restart();
+		assertTrue(did.toString(), did.contains("bring {4=8}"));
+		assertEquals("", keptBring);
+		assertEquals(0, SiteSends.parse(json(reply(SETUP.replace("\"items\"", "\"bring\":[7],\"items\"")))).size());
 	}
 
 	@Test

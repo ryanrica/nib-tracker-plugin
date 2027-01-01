@@ -23,7 +23,7 @@ import org.junit.Test;
 /** What to point out in the game's own menus, and on a patch. */
 public class RouteScreenTest
 {
-	private static final Map<Integer, String> ITEMS = Map.of(1, "Digsite pendant (5)", 2, "Yew sapling", 3, "Ranarr seed");
+	private static final Map<Integer, String> ITEMS = Map.of(1, "Digsite pendant (5)", 2, "Yew sapling", 3, "Ranarr seed", 4, "Dramen staff");
 	private final Map<Integer, Widget> widgets = new HashMap<>();
 	private final RouteClickOverlay clicks = new RouteClickOverlay(null, null);
 	private final RouteScreenOverlay screen = new RouteScreenOverlay((Client) Proxy.newProxyInstance(getClass().getClassLoader(), new Class[]{Client.class},
@@ -63,35 +63,49 @@ public class RouteScreenTest
 	{
 		Widget pendant = widget(1, 1, "", false), yew = widget(2, 2, "", false);
 		widgets.put(InterfaceID.Inventory.ITEMS, widget(0, -1, "", false, pendant, yew));
-		screen.look(PENDANT, Collections.emptyList(), i -> false, Collections.emptyList());
+		screen.look(PENDANT, Collections.emptyList(), i -> false);
 		assertEquals("1", found());
 		widgets.put(InterfaceID.Inventory.ITEMS, widget(0, -1, "", true, pendant, yew)); // another tab is open
 		widgets.put(InterfaceID.ToplevelOsrsStretch.STONE3, widget(9, -1, "", false));
-		screen.look(PENDANT, Collections.emptyList(), i -> false, Collections.emptyList());
+		screen.look(PENDANT, Collections.emptyList(), i -> false);
 		assertEquals("9", found());
 		widgets.clear();
 		widgets.put(InterfaceID.Wornitems.SLOT2, widget(0, -1, "", false, pendant));
 		widgets.put(InterfaceID.Chatmenu.OPTIONS, widget(0, -1, "", false, widget(3, -1, "Digsite", false), widget(4, -1, "Fossil Island", false)));
-		screen.look(PENDANT, Collections.emptyList(), i -> false, Collections.emptyList());
+		screen.look(PENDANT, Collections.emptyList(), i -> false);
 		assertEquals("1 4", found());
-		screen.look(null, Collections.emptyList(), i -> false, Collections.emptyList());
+		screen.look(null, Collections.emptyList(), i -> false);
 		assertEquals("", found());
 	}
 
 	@Test
-	public void outlinesTheMushtreesPlaceWhatToPlantAndTheVaultsSeeds()
+	public void outlinesTheMushtreesPlaceAndWhatToPlant()
 	{
 		widgets.put(InterfaceID.FossilMushtrees.CONTENT, widget(0, -1, "", false, widget(1, -1, "1: House on the Hill", false), widget(2, -1, "4: Mushroom Meadow", false)));
-		screen.look(null, Mushtrees.way(PENDANT.land, new net.runelite.api.coords.WorldPoint(3677, 3882, 0)).clicks, i -> false, Collections.emptyList());
+		screen.look(null, Mushtrees.way(PENDANT.land, new net.runelite.api.coords.WorldPoint(3677, 3882, 0)).clicks, i -> false);
 		assertEquals("2", found());
 		widgets.clear();
 		widgets.put(InterfaceID.Inventory.ITEMS, widget(0, -1, "", false, widget(1, 1, "", false), widget(2, 2, "", false)));
 		clicks.found = Collections.singletonList(new RouteClickOverlay.Found("Tree patch", null, null, "Plant"));
-		screen.look(null, Collections.emptyList(), "Yew sapling"::equals, Collections.emptyList());
+		screen.look(null, Collections.emptyList(), "Yew sapling"::equals);
 		assertEquals("2", found());
-		clicks.found = Collections.emptyList();
-		widgets.put(InterfaceID.SeedVault.OBJ_LIST, widget(0, -1, "", false, widget(5, 3, "", false), widget(6, 2, "", false)));
-		screen.look(null, Collections.emptyList(), i -> false, Collections.singletonList("Ranarr seed"));
+	}
+
+	@Test
+	public void leavesTheFairyRingStaffAlone()
+	{
+		RouteSteps.Way ring = new RouteSteps.Way("Fairy ring CIR", PENDANT.land, Collections.emptyList());
+		Widget staff = widget(1, 4, "", false);
+		widgets.put(InterfaceID.ToplevelOsrsStretch.STONE4, widget(9, -1, "", false));
+		widgets.put(InterfaceID.Wornitems.SLOT3, widget(0, -1, "", true, staff)); // worn, with another tab open
+		screen.look(ring, Collections.emptyList(), i -> false);
+		assertEquals("", found());
+		widgets.clear();
+		widgets.put(InterfaceID.Inventory.ITEMS, widget(0, -1, "", false, staff));
+		screen.look(ring, Collections.emptyList(), i -> false);
+		assertEquals("", found());
+		widgets.put(InterfaceID.FairyringsLog.CONTENTS, widget(0, -1, "", false, widget(5, -1, "C I R", false)));
+		screen.look(ring, Collections.emptyList(), i -> false);
 		assertEquals("5", found());
 	}
 
@@ -131,10 +145,10 @@ public class RouteScreenTest
 	@Test
 	public void turnsTheOptionToPickGold()
 	{
-		screen.look(PENDANT, Collections.emptyList(), i -> false, Collections.emptyList());
+		screen.look(PENDANT, Collections.emptyList(), i -> false);
 		assertEquals("[Remove, Digsite, *fossil island]", menu("Remove", "Digsite", "Fossil Island").toString());
 		assertEquals("[Wear, *rub]", menu("Wear", "Rub").toString());
-		screen.look(null, Collections.emptyList(), i -> false, Collections.emptyList());
+		screen.look(null, Collections.emptyList(), i -> false);
 		assertEquals("[Wear, Rub]", menu("Wear", "Rub").toString());
 		clicks.found = Collections.singletonList(new RouteClickOverlay.Found("Yew birdhouse", null, null, "Reset"));
 		assertEquals("[*reset]", menu("Reset").toString());

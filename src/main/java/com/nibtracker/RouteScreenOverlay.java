@@ -7,7 +7,6 @@ import java.awt.Rectangle;
 import java.awt.Stroke;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -34,7 +33,7 @@ import net.runelite.client.util.ColorUtil;
 
 /**
  * An outline in the game's own tabs and lists round what to click next on a route or a farm run: the teleport's item or
- * spell, the place in the list it opens, what to plant, and what to take from the seed vault. The option to pick turns gold in
+ * spell, the place in the list it opens, and what to plant. What to take from the bank is BankOverlay's. The option to pick turns gold in
  * the right-click menu. It only draws and colours: no option is added, moved or taken away. It looks once a tick.
  */
 @Singleton
@@ -73,9 +72,9 @@ class RouteScreenOverlay extends Overlay
 
 	/**
 	 * Finds what to outline until the next tick. Client thread. {@code use} is the teleport to use now, or null; {@code plants}
-	 * picks out what the patches here are planted with, and {@code fetch} names what's wanted from the seed vault.
+	 * picks out what the patches here are planted with.
 	 */
-	void look(RouteSteps.Way use, List<RouteClick> toClick, Predicate<String> plants, Collection<String> fetch)
+	void look(RouteSteps.Way use, List<RouteClick> toClick, Predicate<String> plants)
 	{
 		this.use = use;
 		places = Stream.concat(toClick.stream().map(c -> c.pick).filter(Objects::nonNull), use == null ? Stream.empty() : Stream.of(place(use.name))).collect(Collectors.toSet());
@@ -99,10 +98,6 @@ class RouteScreenOverlay extends Overlay
 			{
 				parts(client.getWidget(list)).filter(w -> w.getText() != null && names(w.getText(), places)).forEach(out::add);
 			}
-		}
-		if (!fetch.isEmpty())
-		{
-			parts(client.getWidget(InterfaceID.SeedVault.OBJ_LIST)).filter(w -> fetch.contains(item(w))).forEach(out::add);
 		}
 		found = out.stream().map(RouteScreenOverlay::shown).filter(r -> !r.isEmpty()).collect(Collectors.toList());
 	}
@@ -135,7 +130,7 @@ class RouteScreenOverlay extends Overlay
 
 	private boolean teleports(Widget w)
 	{
-		return RouteSteps.carries(use.name, Collections.singleton(item(w)));
+		return teleports(item(w));
 	}
 
 	private String item(Widget w)
@@ -208,7 +203,13 @@ class RouteScreenOverlay extends Overlay
 
 	private boolean teleports(MenuEntry m)
 	{
-		return RouteSteps.carries(use.name, Collections.singleton(RouteClick.plain(m.getTarget())));
+		return teleports(RouteClick.plain(m.getTarget()));
+	}
+
+	/* The staff that opens the fairy rings has nothing to click: the ring does. */
+	private boolean teleports(String item)
+	{
+		return !use.name.startsWith("Fairy ring") && RouteSteps.carries(use.name, Collections.singleton(item));
 	}
 
 	@Override

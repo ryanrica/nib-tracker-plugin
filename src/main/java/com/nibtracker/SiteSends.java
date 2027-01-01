@@ -60,7 +60,7 @@ class SiteSends
 	private static final int MAX_STEPS = 12;
 	private static final int MAX_CLICKS = 3;
 	private static final int MAX_BOSSES = 4;
-	private static final int MAX_ITEMS = 80;
+	private static final int MAX_ITEMS = 80, MAX_PACKS = 8;
 	/* The bank's cells a setup may fill, eight to a row. */
 	private static final int MAX_CELL = 399;
 	/* And a tab of a whole bank, of so many tabs. */
@@ -86,6 +86,8 @@ class SiteSends
 		/* What to call a setup's tab, and the item to draw on it (0 for the weapon). */
 		String tab;
 		int icon;
+		/* What a run's setup says to take, as it came; empty when it doesn't. */
+		String bring = "";
 		List<SentSetup.Tab> tabs;
 		SentRun run;
 		/* The run has every stop saved for it, also those with nothing to do now. */
@@ -303,6 +305,31 @@ class SiteSends
 		say.accept(route.arrived());
 		routeName = null;
 		show();
+	}
+
+	/** What the run takes along, when the last setup was its own and said so. */
+	private List<RunBag.Pack> packs()
+	{
+		return config.sentBring().isEmpty() ? Collections.emptyList() : packs(config.sentBring(), run.name);
+	}
+
+	static List<RunBag.Pack> packs(String bring, String name)
+	{
+		JsonObject o = new JsonParser().parse(bring).getAsJsonObject();
+		return !SentSetup.tabName(o.get("tab").getAsString()).equals(SentSetup.tabName(name)) ? Collections.emptyList()
+			: list(o.get("bring"), MAX_PACKS, SiteSends::pack);
+	}
+
+	/* A list of its own for what isn't packed: {"for": ["Herb run"], "items": [[item, how many, 1 for the rune pouch or 2 for a reminder]]}. */
+	private static RunBag.Pack pack(JsonElement e)
+	{
+		JsonObject p = e.getAsJsonObject();
+		return new RunBag.Pack(list(p.get("for"), MAX_STOPS, n -> words(n, MAX_TAB)), list(p.get("items"), MAX_ITEMS, i ->
+		{
+			JsonArray t = i.getAsJsonArray();
+			int item = t.get(0).getAsInt(), n = t.get(1).getAsInt(), kind = t.size() > 2 ? t.get(2).getAsInt() : 0;
+			return item <= 0 || n <= 0 || kind < 0 || kind >= RunBag.Kind.values().length ? null : new RunBag.Thing(item, n, RunBag.Kind.values()[kind]);
+		}));
 	}
 
 	/* A run's stops as they get done. One started here isn't kept: starting it again leaves out what's done. */
@@ -587,7 +614,7 @@ class SiteSends
 			sends.forEach(this::take);
 			if (run != null && !sends.isEmpty())
 			{
-				route.bring(setup.cells(run.name));
+				route.bring(packs(), setup.cells(run.name));
 			}
 		}
 		show();
@@ -612,6 +639,7 @@ class SiteSends
 			case SETUP:
 				setupName = s.name;
 				config.sentSetup(s.id);
+				config.sentBring(s.bring);
 				say.accept(setup.show(s.tab, s.icon, s.cells)
 					? "\"" + s.name + "\" is in your bank as the tag tab \"" + setup.tab() + "\"."
 					: "\"" + s.name + "\" is saved as the bank tag tab \"" + setup.tab() + "\"" + GET_TABS + "it.");
@@ -758,6 +786,14 @@ class SiteSends
 				}
 				s.tab = d.has("tab") ? words(d.get("tab"), MAX_TAB) : null;
 				s.tab = s.tab == null ? s.name : s.tab;
+				if (d.has("bring"))
+				{
+					JsonObject bring = new JsonObject();
+					bring.addProperty("tab", s.tab);
+					bring.add("bring", d.get("bring"));
+					s.bring = bring.toString();
+					packs(s.bring, s.tab); // not kept unless it can be read
+				}
 				s.icon = d.has("icon") ? Math.max(0, d.get("icon").getAsInt()) : 0;
 				return s.cells.isEmpty() || d.getAsJsonArray("items").size() > MAX_ITEMS ? null : s;
 			case BANK:

@@ -187,6 +187,7 @@ public class SentRunTest
 	@Test
 	public void staysToPayTheGardener()
 	{
+		run.bring(Collections.emptyList(), null, null, true);
 		run.skip();
 		run.skip();
 		assertEquals("0 of 3 done", run.count()); // gone past, not done
@@ -197,6 +198,20 @@ public class SentRunTest
 		stand(FALADOR, 10);
 		assertEquals("Pay the gardener before you go (now)", text(run).get(1));
 		stand(FALADOR, 20);
+		assertTrue(run.over());
+	}
+
+	@Test
+	public void doesntWaitForAPaymentTheyDidntBring()
+	{
+		run.skip();
+		run.skip();
+		patch("Falador", "tree", "ready");
+		stand(FALADOR, 5);
+		patch("Falador", "tree", "growing");
+		stand(FALADOR, 2);
+		assertEquals("[Tree: check and clear, then plant yew. Pay 10 cactus spines (done)]", text(run).toString());
+		stand(FALADOR, 2);
 		assertTrue(run.over());
 	}
 
@@ -401,7 +416,8 @@ public class SentRunTest
 	{
 		SentRun r = island();
 		int turn = r.turn();
-		r.bring(Collections.singletonList("Mahogany sapling"), "Bank first: take spade", "Take 3 mahogany saplings");
+		r.bring(Collections.singletonList("Mahogany sapling"), "Bank first: take spade", "Take 3 mahogany saplings", false);
+		assertTrue(r.banking());
 		assertTrue(r.turn() != turn);
 		assertEquals("Seed vault", r.stop().name);
 		assertEquals(Arrays.asList("Bank first: take spade (now)", "Teleport: X", "Take 3 mahogany saplings"), text(r));
@@ -410,7 +426,7 @@ public class SentRunTest
 		assertTrue(r.rows().get(0).now && !r.rows().get(1).now);
 		walk(r, r.stop().place, 1);
 		assertTrue(r.there());
-		r.bring(Collections.singletonList("Mahogany sapling"), null, "Take 3 mahogany saplings");
+		r.bring(Collections.singletonList("Mahogany sapling"), null, "Take 3 mahogany saplings", false);
 		assertEquals(Collections.singletonList("Take 3 mahogany saplings (now)"), text(r));
 		walk(r, PENDANT, 1); // off without them
 		walk(r, HARDWOODS, 1);
@@ -420,7 +436,7 @@ public class SentRunTest
 		assertEquals("Seed vault", r.stop().name);
 		r.skip();
 		assertFalse("Seed vault".equals(r.stop().name));
-		r.bring(Collections.singletonList("Mahogany sapling"), null, "Take 3 mahogany saplings");
+		r.bring(Collections.singletonList("Mahogany sapling"), null, "Take 3 mahogany saplings", false);
 		assertFalse("Seed vault".equals(r.stop().name));
 	}
 

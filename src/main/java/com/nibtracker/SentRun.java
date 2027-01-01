@@ -2,6 +2,7 @@ package com.nibtracker;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
@@ -92,9 +93,12 @@ class SentRun
 	private boolean enough;
 	/* What isn't in the bag yet, and the trip to the seed vault for it: null when there's none to make. */
 	private List<String> missing = Collections.emptyList();
-	/* What to say before the first stop while there are things to take from the bank, or null. */
+	/* What to say on the way to a part's first stop while there are things to take from the bank, or null. */
 	private String bankFirst;
-	private boolean begun;
+	/* Whether they have what the gardeners ask for, and so may want to pay. */
+	private boolean paying;
+	/* The stops they have stood at. */
+	private final boolean[] been;
 	private Stop vault;
 	private boolean atVault, vaultSkipped;
 	/* What to say of a part that has just been finished, null when nothing is. */
@@ -108,6 +112,7 @@ class SentRun
 		state = new char[stops.size()];
 		Arrays.fill(state, TO_DO);
 		open = new boolean[stops.size()];
+		been = new boolean[stops.size()];
 		teleports = stops.stream().map(s -> Mushtrees.then(s.way == null ? nearest(s.place) : s.way, s.place)).toArray(RouteSteps.Way[]::new);
 		go(0);
 	}
@@ -152,7 +157,6 @@ class SentRun
 			return false;
 		}
 		saved.getChars(id.length() + 1, saved.length(), state, 0);
-		begun = saved.indexOf(DONE, id.length() + 1) > 0;
 		go(next(-1));
 		partDone = null;
 		return true;
@@ -223,16 +227,32 @@ class SentRun
 		return vault != null && here == 0;
 	}
 
-	/** Whether they've been at a stop yet. */
-	boolean begun()
+	/** The part of the run they're on, or null when it's all one. */
+	String part()
 	{
-		return begun;
+		return over() ? null : stops.get(at).part;
 	}
 
-	/** What isn't in the bag for the run, by name, and what of it to get from the bank and the seed vault, in words (null for nothing). */
-	void bring(List<String> missing, String bank, String fetch)
+	/** Whether they've been at a stop of these parts yet, or of the run for none. */
+	boolean begun(Collection<String> parts)
+	{
+		return IntStream.range(0, state.length).anyMatch(i -> (been[i] || state[i] == DONE) && (parts.isEmpty() || parts.contains(stops.get(i).part)));
+	}
+
+	/** Whether the bank comes first: until then nobody has to be shown a teleport. */
+	boolean banking()
+	{
+		return bankFirst != null && !there();
+	}
+
+	/**
+	 * What isn't in the bag for the run, by name, and what of it to get from the bank and the seed vault, in words (null for
+	 * nothing); {@code paying} is whether what the gardeners ask for is.
+	 */
+	void bring(List<String> missing, String bank, String fetch, boolean paying)
 	{
 		this.missing = missing;
+		this.paying = paying;
 		bankFirst = bank;
 		String job = fetch == null || vaultSkipped ? null : fetch;
 		if (!Objects.equals(job, vault == null ? null : vault.jobs.get(0)))
@@ -320,7 +340,7 @@ class SentRun
 		if (here > 0 || me.distanceTo(stops.get(at).place) <= HERE)
 		{
 			here++;
-			begun = true;
+			been[at] = true;
 		}
 		for (int i = 0; i < state.length; i++)
 		{
@@ -480,9 +500,9 @@ class SentRun
 		return !of.equals(crop) && job.toLowerCase(Locale.ROOT).contains(of);
 	}
 
-	private static boolean pays(Stop s)
+	private boolean pays(Stop s)
 	{
-		return s.jobs.stream().anyMatch(j -> j.contains("Pay "));
+		return paying && s.jobs.stream().anyMatch(j -> j.contains("Pay "));
 	}
 
 	/** The box's lines for this stop: {@code way} is how to get there, left out once they are. */
@@ -491,7 +511,7 @@ class SentRun
 		List<RouteSteps.Line> out = new ArrayList<>();
 		Stop s = stop();
 		boolean now = there();
-		if (!now && !begun && bankFirst != null)
+		if (banking())
 		{
 			out.add(new RouteSteps.Line(bankFirst, false, true));
 			way.forEach(l -> out.add(new RouteSteps.Line(l.text, l.done, false)));
