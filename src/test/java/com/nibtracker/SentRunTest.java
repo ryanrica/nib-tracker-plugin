@@ -24,7 +24,7 @@ public class SentRunTest
 	private final SentRun run = new SentRun("a1", "Herb run", Arrays.asList(
 		stop("Catherby", CATHERBY, CAMELOT, "herb", "Herb: pick, then plant ranarr"),
 		stop("Ardougne", ARDOUGNE, CLOAK, "herb", "Herb: pick, then plant ranarr"),
-		stop("Falador", FALADOR, null, "tree", "Tree: check and clear, then plant yew. Pay 10 cactus spines")));
+		stop("Falador", FALADOR, null, "tree", "Tree: check and clear, then plant yew. Optional: pay 10 cactus spines")));
 	private WorldPoint was;
 
 	private static SentRun.Stop stop(String name, WorldPoint at, WorldPoint land, String kind, String job)
@@ -210,7 +210,7 @@ public class SentRunTest
 		stand(FALADOR, 5);
 		patch("Falador", "tree", "growing");
 		stand(FALADOR, 2);
-		assertEquals("[Tree: check and clear, then plant yew. Pay 10 cactus spines (done)]", text(run).toString());
+		assertEquals("[Tree: check and clear, then plant yew. Optional: pay 10 cactus spines (done)]", text(run).toString());
 		stand(FALADOR, 2);
 		assertTrue(run.over());
 	}

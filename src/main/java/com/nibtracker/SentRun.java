@@ -502,7 +502,7 @@ class SentRun
 
 	private boolean pays(Stop s)
 	{
-		return paying && s.jobs.stream().anyMatch(j -> j.contains("Pay "));
+		return paying && s.jobs.stream().anyMatch(j -> j.contains("Pay ") || j.contains("pay "));
 	}
 
 	/** The box's lines for this stop: {@code way} is how to get there, left out once they are. */
