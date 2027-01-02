@@ -481,7 +481,7 @@ class SentRoute
 		clicks.look(what);
 		boolean on = steps != null && config.routeOutline();
 		screens.look(on && (run == null || !run.banking()) ? steps.use : null, what, on && run != null ? run::plants : i -> false);
-		banks.look(on ? bag() : Collections.emptyList());
+		banks.look(on ? bag() : Collections.emptyList(), on && bag != null ? bag.spells() : Collections.emptyList());
 	}
 
 	/** Where one of these bosses is, or null when none is in view. */

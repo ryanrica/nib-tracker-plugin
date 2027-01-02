@@ -19,10 +19,11 @@ import org.junit.Test;
 /** What a farm run takes along: with the player, in the bank or in the seed vault. */
 public class RunBagTest
 {
-	private static final int SPADE = 1, SAPLING = 2, SEED = 3, PENDANT = 4, WORN_PENDANT = 5, COINS = 6, AXE = 7, RAKE = 8, COMPOST = 9, LAW = 10, HOPS = 11, LOGS = 12;
+	private static final int SPADE = 1, SAPLING = 2, SEED = 3, PENDANT = 4, WORN_PENDANT = 5, COINS = 6, AXE = 7, RAKE = 8, COMPOST = 9, LAW = 10, HOPS = 11, LOGS = 12, FIRE = 13, AIR = 14, TOME = 15, SMOKE = 16;
 	private static final Map<Integer, String> NAMES = Map.ofEntries(Map.entry(SPADE, "Spade"), Map.entry(SAPLING, "Mahogany sapling"), Map.entry(SEED, "Ranarr seed"),
 		Map.entry(PENDANT, "Digsite pendant (5)"), Map.entry(COINS, "Coins"), Map.entry(AXE, "Rune axe"), Map.entry(RAKE, "Rake"), Map.entry(COMPOST, "Ultracompost"), Map.entry(LAW, "Law rune"),
-		Map.entry(WORN_PENDANT, "Digsite pendant (4)"), Map.entry(HOPS, "Yanillian hops"), Map.entry(LOGS, "Magic logs"));
+		Map.entry(WORN_PENDANT, "Digsite pendant (4)"), Map.entry(HOPS, "Yanillian hops"), Map.entry(LOGS, "Magic logs"),
+		Map.entry(FIRE, "Fire rune"), Map.entry(AIR, "Air rune"), Map.entry(TOME, "Tome of fire"), Map.entry(SMOKE, "Smoke rune"));
 
 	private final Map<Integer, Map<Integer, Long>> containers = new HashMap<>();
 	private RunBag bag;
@@ -50,7 +51,7 @@ public class RunBagTest
 
 	private void pack(RunBag.Thing... things)
 	{
-		bag = new RunBag(new RunBag.Pack(Collections.emptyList(), Arrays.asList(things)), NAMES::get, RunBagTest::versions);
+		bag = new RunBag(new RunBag.Pack(Collections.emptyList(), Arrays.asList(things), Collections.emptyList()), NAMES::get, RunBagTest::versions);
 	}
 
 	private static RunBag.Thing thing(int item, int count)
@@ -179,6 +180,48 @@ public class RunBagTest
 		has(InventoryID.INV, COMPOST, 7);
 		rows(false);
 		assertNull(bag.bank());
+	}
+
+	private String spells()
+	{
+		bag.look(containers, false, guild);
+		return bag.spells().stream().map(s -> s.name + (s.loose ? " loose" : "") + (s.ready ? " ready" : "")).collect(Collectors.joining(", "));
+	}
+
+	@Test
+	public void aWornTomeOrRunesOfTwoElementsDoForARune()
+	{
+		pack(new RunBag.Thing(FIRE, 5, RunBag.Kind.RUNE), new RunBag.Thing(AIR, 5, RunBag.Kind.RUNE));
+		has(InventoryID.BANK, FIRE, 900);
+		has(InventoryID.BANK, AIR, 900);
+		has(InventoryID.INV, TOME, 1);
+		assertEquals("5 fire runes: Bank, 5 air runes: Bank", rows(false));
+		has(InventoryID.WORN, TOME, 1);
+		assertEquals("5 fire runes: With you, 5 air runes: Bank", rows(false));
+		containers.remove(InventoryID.WORN);
+		has(RunBag.POUCH, SMOKE, 2);
+		has(InventoryID.INV, AIR, 1);
+		assertEquals("3 fire runes: Bank, 2 air runes: Bank", rows(false));
+		has(InventoryID.INV, SMOKE, 3);
+		assertEquals("5 fire runes: With you, 5 air runes: With you", rows(false));
+	}
+
+	@Test
+	public void aSpellIsReadyOnceAllItUsesIsWithThem()
+	{
+		bag = new RunBag(new RunBag.Pack(Collections.emptyList(), Arrays.asList(thing(TOME, 1), new RunBag.Thing(LAW, 2, RunBag.Kind.RUNE), new RunBag.Thing(AIR, 3, RunBag.Kind.LOOSE)),
+			Arrays.asList(new RunBag.Cast("House", Arrays.asList(LAW, TOME)), new RunBag.Cast("Falador", Arrays.asList(LAW, AIR)))), NAMES::get, RunBagTest::versions);
+		for (int i : new int[]{TOME, LAW, AIR})
+		{
+			has(InventoryID.BANK, i, 90);
+		}
+		assertEquals("House, Falador loose", spells());
+		has(RunBag.POUCH, LAW, 2);
+		assertEquals("House, Falador loose", spells());
+		has(InventoryID.WORN, TOME, 1);
+		assertEquals("House ready, Falador loose", spells());
+		has(InventoryID.INV, AIR, 3);
+		assertEquals("House ready, Falador loose ready", spells());
 	}
 
 	@Test

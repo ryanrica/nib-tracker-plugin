@@ -112,10 +112,10 @@ public class BankOverlayTest
 	public void fillsWhatIsLeftToTakeASquareAtATime()
 	{
 		open(InterfaceID.Bankmain.ITEMS, widget(4, SPADE, 1), widget(5, LOGS, 9), widget(6, LOGS, 9), widget(7, LOGS, 9), widget(12, LOGS, 9), widget(13, SEED, 400));
-		overlay.look(Arrays.asList(take(SPADE, 1, 1), take(LOGS, 4, 3), take(SEED, 30, 30)));
+		overlay.look(Arrays.asList(take(SPADE, 1, 1), take(LOGS, 4, 3), take(SEED, 30, 30)), Collections.emptyList());
 		assertEquals("4 Take, 5 ticked, 6 Take, 7 Take, 12 Take, 13 Take 30", marks());
 		int first = drawn;
-		overlay.look(Arrays.asList(take(SPADE, 1, 1), take(LOGS, 4, 3), take(SEED, 30, 30)));
+		overlay.look(Arrays.asList(take(SPADE, 1, 1), take(LOGS, 4, 3), take(SEED, 30, 30)), Collections.emptyList());
 		assertEquals("The pictures are kept.", first, drawn);
 	}
 
@@ -124,12 +124,12 @@ public class BankOverlayTest
 	{
 		open(InterfaceID.Bankmain.ITEMS, widget(0, EMPTY + SPADE, 0), widget(1, LOGS, Integer.MAX_VALUE), widget(2, EMPTY + SEED, 0), widget(3, HOPS, 2), widget(4, AIR, 5));
 		overlay.look(Arrays.asList(row(SPADE, RunBag.Kind.BAG, 1, RunBag.Where.WITH_YOU, 0, 0, 0), row(LOGS, RunBag.Kind.BAG, 4, RunBag.Where.NOWHERE, 0, 0, 4),
-			row(SEED, RunBag.Kind.BAG, 9, RunBag.Where.VAULT, 0, 9, 0), row(HOPS, RunBag.Kind.BAG, 10, RunBag.Where.NOWHERE, 0, 0, 7)));
+			row(SEED, RunBag.Kind.BAG, 9, RunBag.Where.VAULT, 0, 9, 0), row(HOPS, RunBag.Kind.BAG, 10, RunBag.Where.NOWHERE, 0, 0, 7)), Collections.emptyList());
 		assertEquals("0 ticked, 1 None, 2 Vault, 3 7 short", marks());
 		open(InterfaceID.SeedVault.OBJ_LIST, widget(40, SEED, 12), widget(41, LAW, 1));
-		overlay.look(Collections.singletonList(row(SEED, RunBag.Kind.BAG, 9, RunBag.Where.VAULT, 0, 9, 0)));
+		overlay.look(Collections.singletonList(row(SEED, RunBag.Kind.BAG, 9, RunBag.Where.VAULT, 0, 9, 0)), Collections.emptyList());
 		assertTrue(marks(), marks().endsWith("40 Take 9"));
-		overlay.look(Collections.emptyList());
+		overlay.look(Collections.emptyList(), Collections.emptyList());
 		assertEquals("", marks());
 	}
 
@@ -137,36 +137,48 @@ public class BankOverlayTest
 	public void anotherVersionIsMarkedOnlyWithoutTheVeryItem()
 	{
 		open(InterfaceID.Bankmain.ITEMS, widget(0, USED_PENDANT, 1), widget(1, PENDANT, 1));
-		overlay.look(Collections.singletonList(take(PENDANT, 1, 1)));
+		overlay.look(Collections.singletonList(take(PENDANT, 1, 1)), Collections.emptyList());
 		assertEquals("1 Take", marks());
 		open(InterfaceID.Bankmain.ITEMS, widget(0, USED_PENDANT, 1));
-		overlay.look(Collections.singletonList(take(PENDANT, 1, 1)));
+		overlay.look(Collections.singletonList(take(PENDANT, 1, 1)), Collections.emptyList());
 		assertEquals("0 Take", marks());
+	}
+
+	private String spells(int index)
+	{
+		BankOverlay.Mark m = overlay.marks.entrySet().stream().filter(e -> e.getKey().getIndex() == index).findFirst().get().getValue();
+		return m.spells.stream().map(c -> c.name + (c.ready ? " ready" : "")).collect(Collectors.joining(", ")) + (m.more > 0 ? " and " + m.more : "");
 	}
 
 	@Test
 	public void headsTheRunesAndTheRemindersInTheWebsitesTabOnly()
 	{
 		List<RunBag.Row> rows = Arrays.asList(row(LAW, RunBag.Kind.RUNE, 5, RunBag.Where.BANK, 5, 0, 0), row(AIR, RunBag.Kind.RUNE, 15, RunBag.Where.WITH_YOU, 0, 0, 0),
-			row(RAKE, RunBag.Kind.REMINDER, 1, RunBag.Where.LEPRECHAUN, 0, 0, 0), row(HOPS, RunBag.Kind.REMINDER, 10, RunBag.Where.OPTIONAL, 0, 0, 0));
-		open(InterfaceID.Bankmain.ITEMS, widget(40, LAW, 900), widget(41, AIR, 900), widget(64, RAKE, 1), widget(65, HOPS, 50));
-		overlay.look(rows);
-		assertEquals("40 Take 5 (In your rune pouch), 41 ticked, 64  (Only if you need them)", marks());
-		open(InterfaceID.Bankmain.ITEMS, widget(3, LAW, 900), widget(90, AIR, 900), widget(7, RAKE, 1), widget(65, HOPS, 50));
-		overlay.look(rows);
-		assertEquals("3 Take 5, 90 ticked", marks());
+			row(SEED, RunBag.Kind.LOOSE, 2, RunBag.Where.BANK, 2, 0, 0), row(RAKE, RunBag.Kind.REMINDER, 1, RunBag.Where.LEPRECHAUN, 0, 0, 0), row(HOPS, RunBag.Kind.REMINDER, 10, RunBag.Where.OPTIONAL, 0, 0, 0));
+		List<RunBag.Spell> cast = Arrays.asList(new RunBag.Spell("Falador", false, true), new RunBag.Spell("House", true, false));
+		open(InterfaceID.Bankmain.ITEMS, widget(36, SPADE, 1), widget(48, RAKE, 1), widget(49, HOPS, 50), widget(52, LAW, 900), widget(53, AIR, 900), widget(68, SEED, 9));
+		overlay.look(rows, cast);
+		assertEquals("48  (Only if you need them), 52 Take 5 (In your rune pouch), 53 ticked, 68 Take 2 (In your bag, pouch is full)", marks());
+		assertEquals("Falador ready", spells(52));
+		assertEquals("House", spells(68));
+		open(InterfaceID.Bankmain.ITEMS, widget(3, LAW, 900), widget(90, AIR, 900), widget(7, RAKE, 1), widget(65, HOPS, 50), widget(68, SEED, 9), widget(61, SPADE, 1));
+		overlay.look(rows, cast);
+		assertEquals("Not in a bank of their own, nor over another item.", "3 Take 5, 68 Take 2, 90 ticked", marks());
 	}
 
 	@Test
-	public void headsTheRunesThatDoNotFitInThePouch()
+	public void namesOnlyAsManySpellsAsThereIsRoomFor()
 	{
-		List<RunBag.Row> rows = Arrays.asList(row(LAW, RunBag.Kind.RUNE, 5, RunBag.Where.BANK, 5, 0, 0), take(AIR, 15, 15), take(SPADE, 1, 1));
-		open(InterfaceID.Bankmain.ITEMS, widget(4, SPADE, 1), widget(40, LAW, 900), widget(56, AIR, 900));
-		overlay.look(rows);
-		assertEquals("4 Take, 40 Take 5 (In your rune pouch), 56 Take 15 (In your bag, as the pouch is full)", marks());
-		open(InterfaceID.Bankmain.ITEMS, widget(4, SPADE, 1), widget(39, LAW, 900), widget(56, AIR, 900));
-		overlay.look(rows);
-		assertEquals("Only in the website's tab.", "4 Take, 39 Take 5, 56 Take 15", marks());
+		List<RunBag.Row> rows = Collections.singletonList(row(LAW, RunBag.Kind.RUNE, 5, RunBag.Where.BANK, 5, 0, 0));
+		List<RunBag.Spell> cast = Arrays.asList("A", "B", "C", "D", "E", "F").stream().map(n -> new RunBag.Spell(n, false, false)).collect(Collectors.toList());
+		open(InterfaceID.Bankmain.ITEMS, widget(52, LAW, 900));
+		overlay.look(rows, cast.subList(0, 4));
+		assertEquals("A, B, C, D", spells(52));
+		overlay.look(rows, cast);
+		assertEquals("A, B, C and 3", spells(52));
+		open(InterfaceID.Bankmain.ITEMS, widget(52, LAW, 900), widget(55, SPADE, 1));
+		overlay.look(rows, cast);
+		assertEquals("Not over another item.", "", spells(52));
 	}
 
 	@Test
@@ -174,7 +186,7 @@ public class BankOverlayTest
 	{
 		Widget spade = widget(4, SPADE, 1);
 		open(InterfaceID.Bankmain.ITEMS, spade);
-		overlay.look(Collections.singletonList(take(SPADE, 1, 1)));
+		overlay.look(Collections.singletonList(take(SPADE, 1, 1)), Collections.emptyList());
 		BufferedImage screen = new BufferedImage(60, 60, BufferedImage.TYPE_INT_ARGB);
 		Graphics2D g = screen.createGraphics();
 		WidgetItem at = new WidgetItem(SPADE, 1, new Rectangle(10, 10, 36, 32), spade, null);
@@ -197,7 +209,7 @@ public class BankOverlayTest
 			in.add(widget(i, i < 2 ? LOGS : SPADE, 3));
 		}
 		open(InterfaceID.Bankmain.ITEMS, in.toArray(new Widget[0]));
-		overlay.look(Arrays.asList(take(LOGS, 2, 1), row(SPADE, RunBag.Kind.BAG, 2, RunBag.Where.NOWHERE, 0, 0, 1)));
+		overlay.look(Arrays.asList(take(LOGS, 2, 1), row(SPADE, RunBag.Kind.BAG, 2, RunBag.Where.NOWHERE, 0, 0, 1)), Collections.emptyList());
 		assertEquals("0 ticked, 1 Take, 2 ticked, 3 None", marks());
 	}
 }

@@ -195,7 +195,8 @@ public class SiteSendsTest
 		@Override
 		void bring(List<RunBag.Pack> packs, Map<Integer, Integer> cells)
 		{
-			did.add("bring " + cells + packs.stream().map(p -> " " + p.parts + p.things.stream().map(t -> t.count + "x" + t.item + " " + t.kind).collect(java.util.stream.Collectors.toList()))
+			did.add("bring " + cells + packs.stream().map(p -> " " + p.parts + p.things.stream().map(t -> t.count + "x" + t.item + " " + t.kind).collect(java.util.stream.Collectors.toList())
+				+ p.casts.stream().map(c -> c.name + c.items).collect(java.util.stream.Collectors.joining()))
 				.collect(java.util.stream.Collectors.joining()));
 		}
 
@@ -535,8 +536,8 @@ public class SiteSendsTest
 	@Test
 	public void aRunsSetupSaysHowManyToBringAndARestartKeepsIt()
 	{
-		String bring = "\"bring\":[{\"for\":[\"Herb run\"],\"items\":[[21483,7],[563,40,1],[5341,1,2],[5,0],[6,1,9]]}],\"items\"", setup = SETUP.replace("\"items\"", "\"tab\":\"Herb run\"," + bring);
-		String want = "bring {4=8} [Herb run][7x21483 BAG, 40x563 RUNE, 1x5341 REMINDER]";
+		String bring = "\"bring\":[{\"for\":[\"Herb run\"],\"items\":[[21483,7],[563,40,1],[5341,1,2],[556,15,3],[5,0],[6,1,9]],\"casts\":[[\"Falador\",563,556],[\"House\"],[\"<b>\",5]]}],\"items\"", setup = SETUP.replace("\"items\"", "\"tab\":\"Herb run\"," + bring);
+		String want = "bring {4=8} [Herb run][7x21483 BAG, 40x563 RUNE, 1x5341 REMINDER, 15x556 LOOSE]Falador[563, 556]";
 		answer = reply(setup, RUN);
 		focus(true);
 		assertTrue(did.toString(), did.contains(want));

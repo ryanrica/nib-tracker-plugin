@@ -6,15 +6,20 @@ import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
+import java.awt.Shape;
 import java.awt.Stroke;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import javax.inject.Inject;
@@ -42,14 +47,17 @@ class BankOverlay extends WidgetItemOverlay
 	/* How strongly an item is filled, of 255: enough to stand out, and still see what it is. */
 	private static final int FILL = 125;
 	private static final Stroke TICK = new BasicStroke(3, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND), TICK_EDGE = new BasicStroke(5, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
-	/* Where the website's tab has the pouch's runes, and the first row that can hold the reminders. */
-	private static final int[] POUCH = {40, 41, 42, 48, 49, 50};
-	/* Its row for the runes that don't fit in the pouch. */
-	private static final int LOOSE = 56;
-	private static final int ROW = 8, REMINDERS = 64;
-	private static final String IN_POUCH = "In your rune pouch", IN_BAG = "In your bag, as the pouch is full", IF_NEEDED = "Only if you need them";
+	/* The website's tab has the reminders under the gear and the runes under the bag, each in a block three squares wide. */
+	private static final int ROW = 8, BLOCK = 3, UNDER_BAG = 4;
+	private static final String IN_POUCH = "In your rune pouch", IN_BAG = "In your bag, pouch is full", IF_NEEDED = "Only if you need them", TELEPORTS = "Teleports", SPELLS = "Spells";
+	/* What the website sends beside the teleports: what the run casts on its patches. */
+	private static final List<String> ON_PATCHES = Arrays.asList("Fertile Soil", "Resurrect");
 	/* Between one bank square and the next. */
-	private static final int ACROSS = 48, DOWN = 36;
+	private static final int ACROSS = 48;
+	/* A heading's height over its squares. The names beside the runes start in the gap before the last column, so the longest and its tick end before the bank's scroll bar. */
+	private static final int OVER = 6, NAMES = BLOCK * ACROSS - 6, LINE = 12, BESIDE = 3;
+	/* The most that "Take" still fits beside in a square's width. */
+	private static final int TAKES = 999;
 
 	/** What's drawn over one square. */
 	@RequiredArgsConstructor
@@ -60,9 +68,11 @@ class BankOverlay extends WidgetItemOverlay
 		final String text;
 		final BufferedImage picture;
 		final boolean ticked;
-		/* A heading for the squares from this one on, and where it starts from this one's corner. */
+		/* A heading for the block of squares that this one starts, how far left of this one the block is, and the spells its runes are for. */
 		String heading;
-		int headX, headY;
+		int left;
+		List<RunBag.Spell> spells = Collections.emptyList();
+		int more;
 	}
 
 	private final Client client;
@@ -72,6 +82,12 @@ class BankOverlay extends WidgetItemOverlay
 	/* Every version that does for each thing to bring. */
 	private final Map<Integer, RunBag.Row> byItem = new HashMap<>();
 	private final Map<String, BufferedImage> pictures = new HashMap<>();
+	/* The bank's squares that hold something. */
+	private final Set<Integer> filled = new HashSet<>();
+	private List<RunBag.Spell> spells = Collections.emptyList();
+	private String casts;
+	/* How wide the longest spell's name is; 0 until it has been measured. */
+	private int longest;
 	Map<Widget, Mark> marks = Collections.emptyMap();
 
 	@Inject
@@ -85,8 +101,14 @@ class BankOverlay extends WidgetItemOverlay
 	}
 
 	/** Finds what to mark until the next tick. Client thread. */
-	void look(List<RunBag.Row> bring)
+	void look(List<RunBag.Row> bring, List<RunBag.Spell> cast)
 	{
+		if (!cast.equals(spells))
+		{
+			spells = cast;
+			casts = cast.stream().anyMatch(c -> ON_PATCHES.contains(c.name)) ? SPELLS : TELEPORTS;
+			longest = 0;
+		}
 		if (!bring.equals(rows))
 		{
 			rows = bring;
@@ -103,11 +125,10 @@ class BankOverlay extends WidgetItemOverlay
 		Map<Widget, Mark> out = new HashMap<>();
 		Map<RunBag.Row, List<Widget>> bank = squares(InterfaceID.Bankmain.ITEMS);
 		bank.forEach((r, at) -> mark(out, r, at));
-		if (heading(out, bank, RunBag.Kind.RUNE))
-		{
-			bank.values().stream().map(at -> at.get(0)).filter(w -> w.getIndex() == LOOSE).findFirst().ifPresent(w -> say(out, w, IN_BAG, 0, -5));
-		}
-		heading(out, bank, RunBag.Kind.REMINDER);
+		Map<Boolean, List<RunBag.Spell>> by = spells.stream().collect(Collectors.partitioningBy(c -> c.loose));
+		heading(out, bank, RunBag.Kind.RUNE, IN_POUCH, UNDER_BAG, by.get(false));
+		heading(out, bank, RunBag.Kind.LOOSE, IN_BAG, UNDER_BAG, by.get(true));
+		heading(out, bank, RunBag.Kind.REMINDER, IF_NEEDED, 0, Collections.emptyList());
 		squares(InterfaceID.SeedVault.OBJ_LIST).forEach((r, at) -> {
 			if (r.fetch > 0)
 			{
@@ -123,10 +144,18 @@ class BankOverlay extends WidgetItemOverlay
 		Widget in = client.getWidget(list);
 		Widget[] all = in == null || in.isHidden() ? null : in.getDynamicChildren();
 		Map<RunBag.Row, List<Widget>> out = new LinkedHashMap<>();
+		if (list == InterfaceID.Bankmain.ITEMS)
+		{
+			filled.clear();
+		}
 		for (Widget w : all == null ? new Widget[0] : all)
 		{
 			int item = w == null || w.getItemId() <= 0 || w.isSelfHidden() ? 0 : real(w.getItemId());
 			RunBag.Row r = byItem.get(item);
+			if (item > 0 && list == InterfaceID.Bankmain.ITEMS)
+			{
+				filled.add(w.getIndex());
+			}
 			if (r != null)
 			{
 				List<Widget> at = out.computeIfAbsent(r, x -> new ArrayList<>());
@@ -189,35 +218,36 @@ class BankOverlay extends WidgetItemOverlay
 
 	private Mark take(Widget w, int n)
 	{
-		return new Mark(w.getItemId(), n > 1 ? "Take " + n : "Take", filled(w, TAKE), false);
+		return new Mark(w.getItemId(), n > TAKES ? String.valueOf(n) : n > 1 ? "Take " + n : "Take", filled(w, TAKE), false);
 	}
 
-	/* Only in the website's own tab, where these things have a place of their own. */
-	private boolean heading(Map<Widget, Mark> out, Map<RunBag.Row, List<Widget>> bank, RunBag.Kind kind)
+	/*
+	 * Over a block of the website's own tab, three squares to a row from {@code column} on with a free row above for its name.
+	 * {@code named} are the spells its runes are for, in the free squares beside it.
+	 */
+	private void heading(Map<Widget, Mark> out, Map<RunBag.Row, List<Widget>> bank, RunBag.Kind kind, String text, int column, List<RunBag.Spell> named)
 	{
-		List<Widget> at = rows.stream().filter(r -> r.kind == kind).map(r -> bank.getOrDefault(r, Collections.emptyList()).stream().findFirst().orElse(null)).collect(Collectors.toList());
+		List<Widget> at = rows.stream().filter(r -> r.kind == kind).map(r -> bank.containsKey(r) ? bank.get(r).get(0) : null).collect(Collectors.toList());
 		if (at.isEmpty() || at.contains(null))
 		{
-			return false;
+			return;
 		}
-		boolean runes = kind == RunBag.Kind.RUNE;
-		int first = at.get(0).getIndex();
-		if (runes ? at.size() > POUCH.length || !IntStream.range(0, at.size()).allMatch(i -> at.get(i).getIndex() == POUCH[i])
-			: first < REMINDERS || first % ROW != 0 || !IntStream.range(0, at.size()).allMatch(i -> at.get(i).getIndex() == first + i))
+		Widget first = Collections.min(at, Comparator.comparing(Widget::getIndex));
+		int top = first.getIndex() / ROW, in = first.getIndex() % ROW - column, lines = (at.size() + in + BLOCK - 1) / BLOCK;
+		if (at.stream().anyMatch(w -> w.getIndex() % ROW < column || w.getIndex() % ROW >= column + BLOCK || w.getIndex() / ROW >= top + lines)
+			|| IntStream.range(0, BLOCK).anyMatch(i -> filled.contains((top - 1) * ROW + column + i)))
 		{
-			return false;
+			return;
 		}
-		// Under the runes, beside a fourth; and over the reminders, where a row is free.
-		say(out, at.get(0), runes ? IN_POUCH : IF_NEEDED, runes ? Math.max(0, at.size() - 3) * ACROSS : 0, runes ? DOWN + 12 : -6);
-		return true;
-	}
-
-	private static void say(Map<Widget, Mark> out, Widget at, String heading, int x, int y)
-	{
-		Mark m = out.computeIfAbsent(at, w -> new Mark(w.getItemId(), "", null, false));
-		m.heading = heading;
-		m.headX = x;
-		m.headY = y;
+		Mark m = out.computeIfAbsent(first, w -> new Mark(w.getItemId(), "", null, false));
+		m.heading = text;
+		m.left = -in * ACROSS;
+		if (IntStream.range(0, lines).noneMatch(i -> filled.contains((top + i) * ROW + column + BLOCK)))
+		{
+			int room = lines * BESIDE + 1, more = named.size() - room;
+			m.spells = more <= 0 ? named : named.subList(0, room - 1);
+			m.more = more <= 0 ? 0 : more + 1;
+		}
 	}
 
 	/* The item's own shape in a colour, with its edge. */
@@ -273,7 +303,7 @@ class BankOverlay extends WidgetItemOverlay
 		}
 		if (m.ticked)
 		{
-			tick(g, r);
+			tick(g, r.x + r.width - 14, r.y + r.height - 8, 4, 7);
 		}
 		g.setFont(FontManager.getRunescapeSmallFont());
 		if (!m.text.isEmpty())
@@ -283,8 +313,43 @@ class BankOverlay extends WidgetItemOverlay
 		}
 		if (m.heading != null)
 		{
-			say(g, m.heading, r.x + m.headX, r.y + m.headY);
+			block(g, m, r, at.getWidget().getParent());
 		}
+	}
+
+	/* A block's name over it and its spells beside it, kept inside the list as it scrolls. */
+	private void block(Graphics2D g, Mark m, Rectangle r, Widget list)
+	{
+		Shape was = g.getClip();
+		if (list != null)
+		{
+			g.clip(list.getBounds());
+		}
+		int x = r.x + m.left, beside = x + NAMES, lines = m.spells.size() + (m.more > 0 ? 1 : 0);
+		say(g, m.heading, x, r.y - OVER);
+		if (lines > 0)
+		{
+			if (longest == 0)
+			{
+				longest = spells.stream().mapToInt(c -> g.getFontMetrics().stringWidth(c.name)).max().orElse(0);
+			}
+			say(g, casts, beside, r.y - OVER);
+			int y = r.y + LINE + Math.max(0, BESIDE - lines) * LINE / 2;
+			for (RunBag.Spell c : m.spells)
+			{
+				say(g, c.name, beside, y);
+				if (c.ready)
+				{
+					tick(g, beside + longest + 4, y - 5, 3, 5);
+				}
+				y += LINE;
+			}
+			if (m.more > 0)
+			{
+				say(g, "and " + m.more + " more", beside, y);
+			}
+		}
+		g.setClip(was);
 	}
 
 	private static void say(Graphics2D g, String text, int x, int y)
@@ -298,20 +363,19 @@ class BankOverlay extends WidgetItemOverlay
 		g.drawString(text, x, y);
 	}
 
-	private static void tick(Graphics2D g, Rectangle r)
+	/* Down by one length and up by the other, from its left end. */
+	private static void tick(Graphics2D g, int x, int y, int down, int up)
 	{
 		Object was = g.getRenderingHint(RenderingHints.KEY_ANTIALIASING);
 		Stroke line = g.getStroke();
 		g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-		int x = r.x + r.width - 14, y = r.y + r.height - 8;
+		int[] across = {x, x + down, x + down + up}, along = {y, y + down, y + down - up - down / 2};
 		g.setStroke(TICK_EDGE);
 		g.setColor(Color.BLACK);
-		g.drawLine(x, y, x + 4, y + 4);
-		g.drawLine(x + 4, y + 4, x + 11, y - 5);
+		g.drawPolyline(across, along, across.length);
 		g.setStroke(TICK);
 		g.setColor(Look.GOOD);
-		g.drawLine(x, y, x + 4, y + 4);
-		g.drawLine(x + 4, y + 4, x + 11, y - 5);
+		g.drawPolyline(across, along, across.length);
 		g.setStroke(line);
 		g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, was);
 	}

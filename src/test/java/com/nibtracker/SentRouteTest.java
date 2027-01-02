@@ -251,8 +251,8 @@ public class SentRouteTest
 		route.patches(Collections::emptyList, () -> every, () -> items);
 		items.put(InventoryID.BANK, Map.of(20, 1L, 30, 50L));
 		route.show(new SentRun("a", "Mix", Arrays.asList(stop("Farming Guild", guild, "Hespori"), stop("Catherby", catherby, "Herb run"))));
-		route.bring(Arrays.asList(new RunBag.Pack(Collections.singletonList("Hespori"), Collections.singletonList(new RunBag.Thing(20, 1, RunBag.Kind.BAG))),
-			new RunBag.Pack(Arrays.asList("Herb run", "Tree run"), Collections.singletonList(new RunBag.Thing(30, 9, RunBag.Kind.RUNE)))), Collections.emptyMap());
+		route.bring(Arrays.asList(new RunBag.Pack(Collections.singletonList("Hespori"), Collections.singletonList(new RunBag.Thing(20, 1, RunBag.Kind.BAG)), Collections.emptyList()),
+			new RunBag.Pack(Arrays.asList("Herb run", "Tree run"), Collections.singletonList(new RunBag.Thing(30, 9, RunBag.Kind.RUNE)), Collections.emptyList())), Collections.emptyMap());
 		assertTrue(box, box.contains("Bank first: take item 20 (now)"));
 		items.put(InventoryID.INV, Map.of(20, 1L));
 		route.tick();

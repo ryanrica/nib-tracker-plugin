@@ -55,6 +55,7 @@ class SiteSends
 	private static final String QUEST_HELPER = "Quest Helper", NOT_ENOUGH_RUNES = "Not Enough Runes";
 	private static final int MAX_NAME = 80;
 	private static final int MAX_TAB = 40;
+	private static final int MAX_SPELL = 12;
 	private static final int MAX_STEP = 160;
 	private static final int MAX_WAYS = 3;
 	private static final int MAX_STEPS = 12;
@@ -320,7 +321,7 @@ class SiteSends
 			: list(o.get("bring"), MAX_PACKS, SiteSends::pack);
 	}
 
-	/* A list of its own for what isn't packed: {"for": ["Herb run"], "items": [[item, how many, 1 for the rune pouch or 2 for a reminder]]}. */
+	/* A list of its own for what isn't packed: {"for": ["Herb run"], "items": [[item, how many, 1 for the rune pouch, 2 for a reminder, 3 for a rune beside the pouch]], "casts": [["Falador", item, ...]]}. */
 	private static RunBag.Pack pack(JsonElement e)
 	{
 		JsonObject p = e.getAsJsonObject();
@@ -329,6 +330,12 @@ class SiteSends
 			JsonArray t = i.getAsJsonArray();
 			int item = t.get(0).getAsInt(), n = t.get(1).getAsInt(), kind = t.size() > 2 ? t.get(2).getAsInt() : 0;
 			return item <= 0 || n <= 0 || kind < 0 || kind >= RunBag.Kind.values().length ? null : new RunBag.Thing(item, n, RunBag.Kind.values()[kind]);
+		}), list(p.get("casts"), MAX_STOPS, c ->
+		{
+			JsonArray t = c.getAsJsonArray();
+			String spell = words(t.remove(0), MAX_SPELL);
+			List<Integer> uses = list(t, MAX_ITEMS, JsonElement::getAsInt);
+			return spell == null || uses.isEmpty() ? null : new RunBag.Cast(spell, uses);
 		}));
 	}
 

@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.function.IntFunction;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import lombok.EqualsAndHashCode;
 import lombok.RequiredArgsConstructor;
@@ -36,10 +37,10 @@ class RunBag
 		}
 	}
 
-	/** In the bag or worn, in the rune pouch, or only a reminder of something the run can do without. In the order the website numbers them. */
+	/** In the bag or worn, in the rune pouch, only a reminder of something the run can do without, or a rune the pouch has no room for. In the order the website numbers them. */
 	enum Kind
 	{
-		BAG, RUNE, REMINDER
+		BAG, RUNE, REMINDER, LOOSE
 	}
 
 	/** So many of an item, as the website sends it. */
@@ -51,12 +52,32 @@ class RunBag
 		final Kind kind;
 	}
 
+	/** A spell the run casts, and the items it uses: its runes, and the tome or staff that gives one. */
+	@RequiredArgsConstructor
+	static final class Cast
+	{
+		final String name;
+		final List<Integer> items;
+	}
+
+	/** A spell of the run: beside which runes it's named, and whether everything for it is with the player. */
+	@EqualsAndHashCode
+	@RequiredArgsConstructor
+	static final class Spell
+	{
+		final String name;
+		/* Whether it uses a rune the pouch has no room for. */
+		final boolean loose;
+		final boolean ready;
+	}
+
 	/** What to take for some parts of the run, by their names; for all of it when none is named. */
 	@RequiredArgsConstructor
 	static final class Pack
 	{
 		final List<String> parts;
 		final List<Thing> things;
+		final List<Cast> casts;
 	}
 
 	/** One thing to bring, as the panel lists it. */
@@ -116,6 +137,7 @@ class RunBag
 	/* The parts of the run it's for; none for all of it. */
 	final List<String> parts;
 	private final List<Need> needs;
+	private final List<Cast> casts;
 	/* An item and the others that do for it, by the charges and doses they have left. */
 	private final IntFunction<Collection<Integer>> versions;
 	private final IntFunction<String> name;
@@ -127,6 +149,7 @@ class RunBag
 		this.versions = versions;
 		this.name = name;
 		parts = pack.parts;
+		casts = pack.casts;
 		needs = pack.things.stream().map(t -> new Need(t, name.apply(t.item))).collect(Collectors.toList());
 	}
 
@@ -136,7 +159,7 @@ class RunBag
 		Map<Integer, Integer> counts = new LinkedHashMap<>();
 		cells.forEach((cell, item) -> counts.merge(item, cell < LATER ? 1 : 0, Integer::sum));
 		return new Pack(Collections.emptyList(), counts.entrySet().stream().filter(e -> e.getValue() > 0)
-			.map(e -> new Thing(e.getKey(), e.getValue(), LEFT_THERE.contains(name.apply(e.getKey())) ? Kind.REMINDER : Kind.BAG)).collect(Collectors.toList()));
+			.map(e -> new Thing(e.getKey(), e.getValue(), LEFT_THERE.contains(name.apply(e.getKey())) ? Kind.REMINDER : Kind.BAG)).collect(Collectors.toList()), Collections.emptyList());
 	}
 
 	/**
@@ -147,9 +170,10 @@ class RunBag
 	void look(Map<Integer, Map<Integer, Long>> containers, boolean begun, boolean guild)
 	{
 		vaultSeen = containers.containsKey(InventoryID.SEED_VAULT);
+		List<String> given = names(containers, InventoryID.WORN).flatMap(e -> RuneSource.worn(name.apply(e.getKey())).stream()).collect(Collectors.toList());
 		rows = needs.stream().map(n -> {
-			long held = n.name.equals(COINS) && axe(containers) ? n.of.count
-				: in(containers, InventoryID.INV, n) + in(containers, InventoryID.WORN, n) + in(containers, POUCH, n);
+			long held = n.name.equals(COINS) && axe(containers) || given.contains(n.name) ? n.of.count
+				: inPairs(containers, n) + in(containers, InventoryID.INV, n) + in(containers, InventoryID.WORN, n) + in(containers, POUCH, n);
 			int has = (int) Math.min(Integer.MAX_VALUE, held);
 			n.got = begun ? n.got + Math.max(0, has - n.held) : has;
 			n.held = has;
@@ -160,8 +184,18 @@ class RunBag
 	/* Whether they have an axe with them, which clears a grown tree as the gardener does for coins. */
 	private boolean axe(Map<Integer, Map<Integer, Long>> containers)
 	{
-		return Stream.of(InventoryID.INV, InventoryID.WORN).flatMap(c -> containers.getOrDefault(c, Collections.emptyMap()).entrySet().stream())
-			.anyMatch(e -> e.getValue() > 0 && name.apply(e.getKey()).endsWith(" axe"));
+		return names(containers, InventoryID.INV, InventoryID.WORN).anyMatch(e -> name.apply(e.getKey()).endsWith(" axe"));
+	}
+
+	private static Stream<Map.Entry<Integer, Long>> names(Map<Integer, Map<Integer, Long>> containers, Integer... in)
+	{
+		return Stream.of(in).flatMap(c -> containers.getOrDefault(c, Collections.emptyMap()).entrySet().stream()).filter(e -> e.getValue() > 0);
+	}
+
+	/* How many runes of two elements they have with them, which do for this one. */
+	private long inPairs(Map<Integer, Map<Integer, Long>> containers, Need n)
+	{
+		return !n.name.endsWith(" rune") ? 0 : names(containers, InventoryID.INV, POUCH).filter(e -> RuneSource.held(name.apply(e.getKey())).contains(n.name)).mapToLong(Map.Entry::getValue).sum();
 	}
 
 	private Row row(Need n, Map<Integer, Map<Integer, Long>> containers, boolean guild)
@@ -201,6 +235,15 @@ class RunBag
 	List<Row> rows()
 	{
 		return rows;
+	}
+
+	/** The spells the run casts, in the order they come. */
+	List<Spell> spells()
+	{
+		return casts.stream().map(c -> {
+			List<Row> uses = IntStream.range(0, needs.size()).filter(i -> c.items.contains(needs.get(i).of.item)).mapToObj(rows::get).collect(Collectors.toList());
+			return new Spell(c.name, uses.stream().anyMatch(r -> r.kind == Kind.LOOSE), uses.stream().noneMatch(Row::missing));
+		}).collect(Collectors.toList());
 	}
 
 	/** The names of what isn't with the player yet. */
