@@ -161,6 +161,9 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 	private RouteScreenOverlay routeScreenOverlay;
 
 	@Inject
+	private BankOverlay bankOverlay;
+
+	@Inject
 	private ChatMessageManager chatMessages;
 
 	private NavigationButton goalsButton;
@@ -246,6 +249,7 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 		overlayManager.add(routeOverlay);
 		overlayManager.add(routeClickOverlay);
 		overlayManager.add(routeScreenOverlay);
+		overlayManager.add(bankOverlay);
 		ticker = executor.scheduleWithFixedDelay(this::tick, 2, 1, TimeUnit.SECONDS);
 		if (client.getGameState() == GameState.LOGGED_IN)
 		{
@@ -266,6 +270,7 @@ public class NibTrackerPlugin extends Plugin implements EventSink
 		overlayManager.remove(routeOverlay);
 		overlayManager.remove(routeClickOverlay);
 		overlayManager.remove(routeScreenOverlay);
+		overlayManager.remove(bankOverlay);
 		goalsButton = null;
 		for (Object t : trackers())
 		{

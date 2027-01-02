@@ -41,6 +41,7 @@ public class SentRouteTest
 	private List<RouteClick> outlined = Collections.emptyList();
 	private final List<Routines.Patch> every = PatchPredictor.load(new com.google.gson.Gson()).every();
 	private boolean cave;
+	private final Map<Integer, Long> pouch = new HashMap<>();
 	private final Set<String> on = new HashSet<>(Collections.singletonList("Shortest Path"));
 	private final Map<String, String> settings = new HashMap<>();
 
@@ -82,12 +83,19 @@ public class SentRouteTest
 		{
 			pins.remove(p);
 		}
-	}, null, null, null, null, null, null, new NibTrackerConfig()
+	}, null, null, null, null, null, null, null, new NibTrackerConfig()
 	{
 		@Override
 		public boolean routeSteps()
 		{
 			return steps;
+		}
+	}, new ItemVersions(null)
+	{
+		@Override
+		String name(int item)
+		{
+			return "Item " + item;
 		}
 	})
 	{
@@ -126,6 +134,12 @@ public class SentRouteTest
 		java.util.Collection<String> carried()
 		{
 			return carried;
+		}
+
+		@Override
+		Map<Integer, Long> pouch()
+		{
+			return pouch;
 		}
 
 		@Override
@@ -218,8 +232,8 @@ public class SentRouteTest
 		items.put(InventoryID.BANK, Collections.singletonMap(20, 1L));
 		items.put(InventoryID.SEED_VAULT, Collections.singletonMap(10, 5L));
 		route.show(new SentRun("a", "Herb run", Collections.singletonList(stop("Catherby", new WorldPoint(2813, 3463, 0)))));
-		route.bring(Map.of(4, 10, 5, 20));
-		assertEquals("Herb run | Seed vault 0 of 1 done | Bank first: take item 20 (now) | Follow the yellow arrow, or the pin on your world map. | In the Farming Guild, take ranarr seeds | Next: Catherby", box);
+		route.bring(Collections.emptyList(), Map.of(4, 10, 5, 20));
+		assertEquals("Herb run | Seed vault 0 of 1 done | Bank first: take item 20 (now) | Follow the yellow arrow, or the pin on your world map. | In the Farming Guild, take ranarr seed | Next: Catherby", box);
 		assertEquals(new WorldPoint(1247, 3740, 0), arrow);
 		items.put(InventoryID.INV, Map.of(10, 5L, 20, 1L));
 		route.tick();
@@ -228,6 +242,33 @@ public class SentRouteTest
 		assertTrue(route.stops().get(0).now);
 		route.clear();
 		assertTrue(route.stops().isEmpty() && route.bag().isEmpty());
+	}
+
+	@Test
+	public void eachPartThatGoesByTheBankHasABagOfItsOwn()
+	{
+		WorldPoint guild = new WorldPoint(1232, 3723, 0), catherby = new WorldPoint(2813, 3463, 0);
+		route.patches(Collections::emptyList, () -> every, () -> items);
+		items.put(InventoryID.BANK, Map.of(20, 1L, 30, 50L));
+		route.show(new SentRun("a", "Mix", Arrays.asList(stop("Farming Guild", guild, "Hespori"), stop("Catherby", catherby, "Herb run"))));
+		route.bring(Arrays.asList(new RunBag.Pack(Collections.singletonList("Hespori"), Collections.singletonList(new RunBag.Thing(20, 1, RunBag.Kind.BAG)), Collections.emptyList()),
+			new RunBag.Pack(Arrays.asList("Herb run", "Tree run"), Collections.singletonList(new RunBag.Thing(30, 9, RunBag.Kind.RUNE)), Collections.emptyList())), Collections.emptyMap());
+		assertTrue(box, box.contains("Bank first: take item 20 (now)"));
+		items.put(InventoryID.INV, Map.of(20, 1L));
+		route.tick();
+		assertFalse(box, box.contains("Bank first"));
+		me = guild;
+		route.tick();
+		route.nextStop();
+		assertTrue(box, box.contains("Catherby") && box.contains("Bank first: take runes for your pouch (now)"));
+		pouch.put(30, 9L);
+		route.tick();
+		assertFalse(box, box.contains("Bank first"));
+		me = catherby;
+		route.tick();
+		pouch.clear();
+		route.tick(); // cast on the way
+		assertEquals(RunBag.Where.WITH_YOU, route.bag().get(0).where);
 	}
 
 	private String outlines()
@@ -245,7 +286,7 @@ public class SentRouteTest
 		WorldPoint falador = new WorldPoint(3055, 3308, 0);
 		route.show(new SentRun("a", "Herb run", Collections.singletonList(new SentRun.Stop("Falador", falador, null, Arrays.asList("2 allotments: plant", "Herb: plant"),
 			Arrays.asList(new String[]{"Falador", "allotment"}, new String[]{"Falador", "herb"}), null))));
-		route.bring(Map.of(4, 10));
+		route.bring(Collections.emptyList(), Map.of(4, 10));
 		route.tick();
 		assertEquals("seed vault open", outlines());
 		items.put(InventoryID.INV, Map.of(10, 5L));

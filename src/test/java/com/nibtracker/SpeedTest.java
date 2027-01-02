@@ -45,7 +45,8 @@ public class SpeedTest
 
 	/* Boxes that can't be kept as a picture, and why. */
 	private static final Map<String, String> MOVING = Map.of("RouteClickOverlay", "outlines people and objects, which move every frame; it looks for them once a tick",
-		"RouteScreenOverlay", "only a few plain rectangles, over the game's own tabs and menus wherever they are; it looks for them once a tick");
+		"RouteScreenOverlay", "only a few plain rectangles, over the game's own tabs and menus wherever they are; it looks for them once a tick",
+		"BankOverlay", "a kept picture on each item to take, which moves as the bank is scrolled; it works them out once a tick");
 
 	private static final String SLOW_IN_A_FRAME = "\\.stream\\(|new (Font|Color|BufferedImage|ArrayList|HashMap)\\b|resizeImage\\(|getScaledInstance\\("
 		+ "|getImage\\(|String\\.format\\(|Pattern\\.|\\.replace\\w*\\(|\\.split\\(|\\.search\\(|getItemComposition\\(";

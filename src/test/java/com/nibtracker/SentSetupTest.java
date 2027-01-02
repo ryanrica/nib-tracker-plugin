@@ -6,11 +6,14 @@ import static org.junit.Assert.assertTrue;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import net.runelite.client.plugins.banktags.BankTag;
 import net.runelite.client.plugins.banktags.BankTagsService;
 import net.runelite.client.plugins.banktags.tabs.Layout;
@@ -19,6 +22,8 @@ import org.junit.Test;
 /** A gear setup sent from the website, kept as a tag tab in the bank by RuneLite's Bank Tags plugin. */
 public class SentSetupTest
 {
+	/* A pendant with five charges: one with fewer is a number lower. */
+	private static final int PENDANT = 5;
 	private final List<String> did = new ArrayList<>();
 	private boolean bankOpen;
 	private boolean bankTags = true;
@@ -129,6 +134,13 @@ public class SentSetupTest
 		{
 			away = tabs;
 		}
+	}, new ItemVersions(null)
+	{
+		@Override
+		List<Integer> of(int item)
+		{
+			return versions(item);
+		}
 	})
 	{
 		@Override
@@ -179,6 +191,18 @@ public class SentSetupTest
 		void saveTabs(List<String> t)
 		{
 			tabs = t;
+		}
+
+		@Override
+		void retag(String tab, int was, int now)
+		{
+			did.add(tab + ": " + now + " for " + was);
+		}
+
+		@Override
+		void keep(Layout l)
+		{
+			did.add("keep " + l.getTag());
 		}
 
 		@Override
@@ -629,8 +653,35 @@ public class SentSetupTest
 		assertFalse(SentSetup.standsIn(139, wanted, this::versions, bank::contains));
 	}
 
-	private Collection<Integer> versions(int id)
+	private String fit(Layout l, Integer... banked)
 	{
-		return id == 2434 ? Arrays.asList(2434, 139, 141, 143) : Collections.singletonList(id);
+		did.clear();
+		setup.fit(l, new HashSet<>(Arrays.asList(banked)));
+		return Arrays.toString(l.getLayout()) + " " + did;
+	}
+
+	@Test
+	public void aUsedOneGetsTheSquareOfTheOneThatWasSent()
+	{
+		Layout l = new Layout("trees", new int[]{PENDANT, -1, 952, 385, 385});
+		assertEquals("[5, -1, 952, 385, 385] []", fit(l, PENDANT, PENDANT - 2, 952, 385));
+		assertEquals("The next one down, of a few.", "[4, -1, 952, 385, 385] [trees: 4 for 5, keep trees]", fit(l, PENDANT - 1, PENDANT - 2, 952));
+		assertEquals("[4, -1, 952, 385, 385] []", fit(l, PENDANT - 1, PENDANT - 2, 952));
+		assertEquals("[2, -1, 952, 385, 385] [trees: 2 for 4, keep trees]", fit(l, PENDANT - 3, 952));
+		assertEquals("None in the bank.", "[2, -1, 952, 385, 385] []", fit(l, 952));
+		assertEquals("One with more again, while another is banked.", "[5, -1, 952, 385, 385] [trees: 5 for 2, keep trees]", fit(l, PENDANT, PENDANT - 3));
+	}
+
+	@Test
+	public void versionsWithSquaresOfTheirOwnStayThere()
+	{
+		Layout l = new Layout("jewellery", new int[]{PENDANT, PENDANT - 1, PENDANT - 2});
+		assertEquals("[5, 4, 3] []", fit(l, PENDANT - 1, PENDANT - 2));
+		assertEquals("Only one of them gets the one that's left.", "[1, 4, 3] [jewellery: 1 for 5, keep jewellery]", fit(l, PENDANT - 4));
+	}
+
+	private List<Integer> versions(int id)
+	{
+		return id == 2434 ? Arrays.asList(2434, 139, 141, 143) : id <= PENDANT ? IntStream.rangeClosed(1, PENDANT).map(i -> PENDANT + 1 - i).boxed().sorted(Comparator.comparing(v -> v != id)).collect(Collectors.toList()) : Collections.singletonList(id);
 	}
 }

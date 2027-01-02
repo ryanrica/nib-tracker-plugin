@@ -11,20 +11,23 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import lombok.RequiredArgsConstructor;
 import net.runelite.api.Client;
+import net.runelite.api.EnumComposition;
+import net.runelite.api.EnumID;
 import net.runelite.api.Player;
 import net.runelite.api.Skill;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.gameval.InventoryID;
+import net.runelite.api.gameval.VarbitID;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.events.PluginMessage;
 import net.runelite.client.game.ItemManager;
-import net.runelite.client.game.ItemVariationMapping;
 import net.runelite.client.plugins.PluginManager;
 import net.runelite.client.ui.overlay.worldmap.WorldMapPoint;
 import net.runelite.client.ui.overlay.worldmap.WorldMapPointManager;
@@ -65,6 +68,8 @@ class SentRoute
 	private static final RouteClick VAULT = new RouteClick("Seed vault", "Open", SentRun.VAULT, null);
 	private static final RouteClick CAVE = new RouteClick("Cave", "Enter", new WorldPoint(1231, 3728, 0), null);
 	private static final int IN_CAVE = 5021;
+	private static final int[] POUCH_RUNES = {VarbitID.RUNE_POUCH_TYPE_1, VarbitID.RUNE_POUCH_TYPE_2, VarbitID.RUNE_POUCH_TYPE_3, VarbitID.RUNE_POUCH_TYPE_4, VarbitID.RUNE_POUCH_TYPE_5, VarbitID.RUNE_POUCH_TYPE_6};
+	private static final int[] POUCH_AMOUNTS = {VarbitID.RUNE_POUCH_QUANTITY_1, VarbitID.RUNE_POUCH_QUANTITY_2, VarbitID.RUNE_POUCH_QUANTITY_3, VarbitID.RUNE_POUCH_QUANTITY_4, VarbitID.RUNE_POUCH_QUANTITY_5, VarbitID.RUNE_POUCH_QUANTITY_6};
 
 	private final Client client;
 	private final EventBus eventBus;
@@ -75,12 +80,15 @@ class SentRoute
 	private final RouteOverlay overlay;
 	private final RouteClickOverlay clicks;
 	private final RouteScreenOverlay screens;
+	private final BankOverlay banks;
 	private final NibTrackerConfig config;
+	private final ItemVersions versions;
 
 	private WorldPoint to;
 	private RouteSteps steps;
 	private SentRun run;
-	/* What the run takes along, or null when that isn't known. */
+	/* What each part of the run that goes by the bank takes along, and the one for now: null when that isn't known. */
+	private List<RunBag> bags = Collections.emptyList();
 	private RunBag bag;
 	/* The teleport shown for the run's stop, and whether the player was there a tick ago. */
 	private RouteSteps.Way way;
@@ -110,14 +118,19 @@ class SentRoute
 		this.items = items;
 	}
 
-	/** What the run takes along, by the squares of its bank tab. Not for one that's under way: what has been planted would count as missing. */
-	void bring(Map<Integer, Integer> cells)
+	/**
+	 * What the run takes along: a pack for each part that goes by the bank, or the squares of its bank tab when the website sent
+	 * none. Not for a part that's under way: what has been planted would count as missing.
+	 */
+	void bring(List<RunBag.Pack> packs, Map<Integer, Integer> cells)
 	{
-		if (run.begun())
+		if (run.begun(Collections.emptyList()) && (packs.isEmpty() || !bags.isEmpty()))
 		{
 			return;
 		}
-		bag = cells.isEmpty() ? null : new RunBag(cells, this::itemName, i -> ItemVariationMapping.getVariations(ItemVariationMapping.map(i)));
+		Stream<RunBag.Pack> all = packs.isEmpty() ? Stream.of(RunBag.pack(cells, this::itemName)) : packs.stream();
+		bags = all.filter(p -> !p.things.isEmpty() && !run.begun(p.parts))
+			.map(p -> new RunBag(p, this::itemName, versions::of)).collect(Collectors.toList());
 		int turn = run.turn();
 		look();
 		afterRun(turn);
@@ -125,11 +138,26 @@ class SentRoute
 
 	private void look()
 	{
-		if (bag != null)
+		String part = run.part();
+		bag = bags.stream().filter(b -> b.parts.isEmpty() || b.parts.contains(part)).findFirst().orElse(null);
+		if (bag == null)
 		{
-			bag.look(items.get(), run.begun(), farmingLevel() >= GUILD_LEVEL);
-			run.bring(bag.missing(), bag.bank(), bag.fetch());
+			run.bring(Collections.emptyList(), null, null, false);
+			return;
 		}
+		boolean begun = run.begun(bag.parts);
+		Map<Integer, Map<Integer, Long>> has = new HashMap<>(items.get());
+		has.put(RunBag.POUCH, pouch());
+		bag.look(has, begun, farmingLevel() >= GUILD_LEVEL);
+		run.bring(bag.missing(), begun ? null : bag.bank(), bag.fetch(), bag.pays());
+	}
+
+	/** How many of each rune the rune pouch holds. */
+	Map<Integer, Long> pouch()
+	{
+		EnumComposition runes = client.getEnum(EnumID.RUNEPOUCH_RUNE);
+		return IntStream.range(0, POUCH_RUNES.length).filter(i -> client.getVarbitValue(POUCH_RUNES[i]) > 0).boxed()
+			.collect(Collectors.toMap(i -> runes.getIntValue(client.getVarbitValue(POUCH_RUNES[i])), i -> (long) client.getVarbitValue(POUCH_AMOUNTS[i]), Long::sum));
 	}
 
 	/** The run's stops, for the panel; none without a run. */
@@ -147,17 +175,23 @@ class SentRoute
 	/** Shows the way to a place, in place of the last one or a run. True when a map plugin is on to plan the route. */
 	boolean show(String name, WorldPoint place, List<RouteSteps.Way> ways, RouteClick.End end)
 	{
-		run = null;
-		bag = null;
+		noRun();
 		return go(name, place, ways, end);
 	}
 
 	/** Shows a farm run from the stop it's on, in place of the last place or run. True as for {@link #show}. */
 	boolean show(SentRun run)
 	{
+		noRun();
 		this.run = run;
-		bag = null;
 		return goStop();
+	}
+
+	private void noRun()
+	{
+		run = null;
+		bag = null;
+		bags = Collections.emptyList();
 	}
 
 	/** Leaves out the run's stops with nothing to do now. */
@@ -284,12 +318,15 @@ class SentRoute
 		if (run.over())
 		{
 			arrived = run.name + " done.";
-			run = null;
-			bag = null;
+			noRun();
 			clearPath(); // a run can end before the player gets to its last stop
 			unmark();
 			over(arrived, null);
 			return true;
+		}
+		if (run.turn() != was)
+		{
+			look(); // the next part has a bag of its own
 		}
 		boolean there = run.there(), left = wasThere && !there;
 		wasThere = there;
@@ -360,8 +397,7 @@ class SentRoute
 
 	void clear()
 	{
-		run = null;
-		bag = null;
+		noRun();
 		thereFor = 0;
 		hide();
 		if (to != null)
@@ -436,12 +472,16 @@ class SentRoute
 		overlay.there(text, next);
 	}
 
-	/** Outlines what to click, or nothing, and in the game's own menus and tabs what to pick there. */
+	/**
+	 * Outlines what to click, or nothing, in the game's own menus and tabs what to pick there, and in the bank and the seed vault
+	 * what to take. While the bank comes first no teleport is pointed out: many are worn, which looks like being told to take them off.
+	 */
 	void outline(List<RouteClick> what)
 	{
 		clicks.look(what);
 		boolean on = steps != null && config.routeOutline();
-		screens.look(on ? steps.use : null, what, on && run != null ? run::plants : i -> false, on && bag != null ? bag.fetching() : Collections.emptyList());
+		screens.look(on && (run == null || !run.banking()) ? steps.use : null, what, on && run != null ? run::plants : i -> false);
+		banks.look(on ? bag() : Collections.emptyList(), on && bag != null ? bag.spells() : Collections.emptyList());
 	}
 
 	/** Where one of these bosses is, or null when none is in view. */

@@ -285,8 +285,8 @@ final class HomePage
 		{
 			return;
 		}
-		List<RunBag.Row> missing = bag.stream().filter(r -> r.where.compareTo(RunBag.Where.LEPRECHAUN) > 0).collect(Collectors.toList());
-		out.add(GoalsPanel.head(missing.isEmpty() ? "You have everything for the run" : "Still to bring, " + missing.size() + " of " + bag.size(),
+		List<RunBag.Row> missing = bag.stream().filter(RunBag.Row::missing).collect(Collectors.toList());
+		out.add(GoalsPanel.head(missing.isEmpty() ? "You have everything for the run" : "Still to bring, " + missing.size() + " of " + bag.stream().filter(r -> r.kind != RunBag.Kind.REMINDER).count(),
 			allItems ? "Show less" : "Show all", () -> {
 				allItems = !allItems;
 				panel.redraw();
@@ -302,14 +302,17 @@ final class HomePage
 	{
 		boolean with = r.where == RunBag.Where.WITH_YOU;
 		Color colour = with ? Look.GOOD : r.where == RunBag.Where.NOWHERE ? Look.BAD : r.where.name().endsWith("VAULT") ? Look.FLAME : Look.MUTED;
-		JComponent line = panel.cropLine(r.item, r.count > 1 ? r.count + " x " + r.name : r.name, GoalsPanel.CROP_TEXT + OUT, 2, GoalsPanel.value(r.where.label, colour, with));
-		line.setToolTipText(GoalsPanel.tip(r.name, WHERE.get(r.where)));
+		boolean rune = r.kind == RunBag.Kind.RUNE;
+		JComponent line = panel.cropLine(r.item, (r.now() > 1 ? r.now() + " x " + r.name : r.name) + (rune ? ", in your rune pouch" : ""), GoalsPanel.CROP_TEXT + OUT, 2,
+			GoalsPanel.value(r.where.label, colour, with));
+		line.setToolTipText(GoalsPanel.tip(r.name, rune && r.missing() ? WHERE.get(r.where) + ", and put it in your rune pouch" : WHERE.get(r.where)));
 		return line;
 	}
 
 	private static final Map<RunBag.Where, String> WHERE = Map.of(
 		RunBag.Where.WITH_YOU, "You have this with you",
-		RunBag.Where.LEPRECHAUN, "Not in your bank. The tool leprechaun beside the patches may have it",
+		RunBag.Where.LEPRECHAUN, "The tool leprechaun beside the patches may have it",
+		RunBag.Where.OPTIONAL, "Only if you want to pay the gardener to look after what you plant",
 		RunBag.Where.BANK, "Take it from your bank",
 		RunBag.Where.VAULT, "Take it from the seed vault in the Farming Guild",
 		RunBag.Where.MAYBE_VAULT, "Not in your bank. Look in the seed vault in the Farming Guild",

@@ -186,6 +186,20 @@ public interface NibTrackerConfig extends Config
 	{
 	}
 
+	/* What the last run's setup says to take and how many of each, by the setup's tab: RuneLite's own tab has only the items. */
+	String SENT_BRING = "sentBring";
+
+	@ConfigItem(keyName = SENT_BRING, name = "", description = "", hidden = true)
+	default String sentBring()
+	{
+		return "";
+	}
+
+	@ConfigItem(keyName = SENT_BRING, name = "", description = "", hidden = true)
+	default void sentBring(String bring)
+	{
+	}
+
 	/* The last setup kept as a tab, so a restart doesn't write it again over the player's own changes. */
 	String SENT_SETUP = "sentSetup";
 

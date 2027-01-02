@@ -3,6 +3,7 @@ package com.nibtracker;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -11,10 +12,12 @@ import java.util.Set;
 import java.util.function.IntFunction;
 import java.util.function.IntPredicate;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import lombok.RequiredArgsConstructor;
 import net.runelite.api.Client;
+import net.runelite.api.Item;
 import net.runelite.api.ItemContainer;
 import net.runelite.api.ScriptID;
 import net.runelite.api.events.ScriptPreFired;
@@ -24,7 +27,6 @@ import net.runelite.api.gameval.InventoryID;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.game.ItemManager;
-import net.runelite.client.game.ItemVariationMapping;
 import net.runelite.client.plugins.PluginManager;
 import net.runelite.client.plugins.banktags.BankTagsPlugin;
 import net.runelite.client.plugins.banktags.BankTagsService;
@@ -67,6 +69,7 @@ class SentSetup
 	private final PluginManager pluginManager;
 	private final ConfigManager configManager;
 	private final NibTrackerConfig config;
+	private final ItemVersions versions;
 
 	/* The last setup's tab, or null. */
 	private String tag;
@@ -77,6 +80,8 @@ class SentSetup
 	/* Replaced tabs, taken away as the bank closes for the same reason. */
 	private final Set<String> dropped = new LinkedHashSet<>();
 	private final Set<String> registered = new LinkedHashSet<>();
+	/* By tab, what was sent for each item that stands in for it now. */
+	private final Map<String, Map<Integer, Integer>> used = new HashMap<>();
 
 	/** Looks after the tabs from other days too. */
 	void start()
@@ -367,6 +372,21 @@ class SentSetup
 		{
 			bankOpened();
 		}
+		else if (e.getScriptId() == ScriptID.BANKMAIN_BUILD)
+		{
+			building();
+		}
+	}
+
+	/* The bank is about to be laid out: after it opened, changed or another tab was pressed. */
+	private void building()
+	{
+		Layout layout = bankTags.getActiveLayout();
+		ItemContainer bank = layout != null && registered.contains(layout.getTag()) ? client.getItemContainer(InventoryID.BANK) : null;
+		if (bank != null)
+		{
+			fit(layout, Arrays.stream(bank.getItems()).map(Item::getId).collect(Collectors.toSet()));
+		}
 	}
 
 	@Subscribe
@@ -414,6 +434,7 @@ class SentSetup
 
 	private void register(String tab)
 	{
+		used.remove(tab);
 		if (registered.add(tab))
 		{
 			registerVersions(tab);
@@ -421,9 +442,9 @@ class SentSetup
 	}
 
 	/** Whether a bank item stands in for one in the setup: its first banked version (doses, charges), when the one sent isn't banked. */
-	static boolean standsIn(int id, Collection<Integer> wanted, IntFunction<Collection<Integer>> versions, IntPredicate banked)
+	static boolean standsIn(int id, Collection<Integer> wanted, IntFunction<List<Integer>> versions, IntPredicate banked)
 	{
-		return wanted.stream().anyMatch(w -> !banked.test(w)
+		return wanted.stream().anyMatch(w -> versions.apply(w).contains(id) && !banked.test(w)
 			&& versions.apply(w).stream().filter(banked::test).findFirst().filter(v -> v == id).isPresent());
 	}
 
@@ -435,7 +456,50 @@ class SentSetup
 		{
 			return false;
 		}
-		return standsIn(itemManager.canonicalize(itemId), items(layout), i -> ItemVariationMapping.getVariations(ItemVariationMapping.map(i)), bank::contains);
+		return standsIn(itemManager.canonicalize(itemId), items(layout), versions::of, bank::contains);
+	}
+
+	/**
+	 * Gives the squares of the tab that's open to what the player has now: a digsite pendant (4) once the (5) that was sent has been
+	 * used, and the (5) again when it's back. Without it the bank's placeholder for the (5) has the square and the (4) sits below
+	 * everything else. A version with a square of its own stays there.
+	 */
+	void fit(Layout layout, Set<Integer> banked)
+	{
+		String tab = layout.getTag();
+		Map<Integer, Integer> sent = used.computeIfAbsent(tab, t -> new HashMap<>());
+		Set<Integer> in = items(layout);
+		boolean changed = false;
+		for (int was : new ArrayList<>(in))
+		{
+			int first = sent.getOrDefault(was, was);
+			int now = versions.of(first).stream().filter(v -> banked.contains(v) && (v == was || !in.contains(v))).findFirst().orElse(was);
+			if (now != was)
+			{
+				IntStream.range(0, layout.size()).filter(i -> layout.getItemAtPos(i) == was).forEach(i -> layout.setItemAtPos(now, i));
+				in.remove(was);
+				in.add(now);
+				sent.remove(was);
+				sent.put(now, first);
+				retag(tab, was, now);
+				changed = true;
+			}
+		}
+		if (changed)
+		{
+			keep(layout);
+		}
+	}
+
+	void retag(String tab, int was, int now)
+	{
+		tagManager.removeTag(was, tab);
+		tagManager.addTag(now, tab, false);
+	}
+
+	void keep(Layout layout)
+	{
+		layoutManager.saveLayout(layout);
 	}
 
 	private static Set<Integer> items(Layout layout)
