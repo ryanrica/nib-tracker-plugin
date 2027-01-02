@@ -122,7 +122,7 @@ Tracker** on). Then press **Send to RuneLite** in Nib Tracker and click back int
   press **Next stop**. What to click next is outlined: the teleport in your bag and its option, the magic mushtree and the place in its
   menu, each bird house, the seed vault and the way in to Hespori. What's in your bank or the Farming Guild's seed vault comes first, so you don't set off without your saplings.
   In the bank and the vault, each thing still to take is filled in gold with how many, what you have with you gets a tick, and what you don't own is red.
-  The runes to put in your rune pouch have a place of their own, and a rake, a seed dibber and the gardeners' payment are only reminders in the bottom row.
+  The runes sit under the bag, those for your rune pouch apart from those that don't fit in it, with the teleports they are for beside them; a worn tome or elemental staff and runes of two elements count for the runes they give. A rake, a seed dibber and the gardeners' payment are only reminders, under the gear.
   When you sent several runs in one, such as herbs and then trees, the box names and counts the one you're on, and the chat says when the next one starts.
   Shift and right-click the box for **Next stop** or **Clear**. A restart of RuneLite within half an hour of sending carries on where you were.
 - **A gear setup** becomes a tag tab in your bank, through RuneLite's own **Bank Tags** plugin, and opens the next time your
