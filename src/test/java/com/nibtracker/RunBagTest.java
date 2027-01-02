@@ -22,7 +22,7 @@ public class RunBagTest
 	private static final int SPADE = 1, SAPLING = 2, SEED = 3, PENDANT = 4, WORN_PENDANT = 5, COINS = 6, AXE = 7, RAKE = 8, COMPOST = 9, LAW = 10, HOPS = 11, LOGS = 12;
 	private static final Map<Integer, String> NAMES = Map.ofEntries(Map.entry(SPADE, "Spade"), Map.entry(SAPLING, "Mahogany sapling"), Map.entry(SEED, "Ranarr seed"),
 		Map.entry(PENDANT, "Digsite pendant (5)"), Map.entry(COINS, "Coins"), Map.entry(AXE, "Rune axe"), Map.entry(RAKE, "Rake"), Map.entry(COMPOST, "Ultracompost"), Map.entry(LAW, "Law rune"),
-		Map.entry(HOPS, "Yanillian hops"), Map.entry(LOGS, "Magic logs"));
+		Map.entry(WORN_PENDANT, "Digsite pendant (4)"), Map.entry(HOPS, "Yanillian hops"), Map.entry(LOGS, "Magic logs"));
 
 	private final Map<Integer, Map<Integer, Long>> containers = new HashMap<>();
 	private RunBag bag;
@@ -76,7 +76,7 @@ public class RunBagTest
 		assertEquals("Bank first: take digsite pendant (5), 3 mahogany saplings, ranarr seed", bag.bank());
 		has(InventoryID.WORN, WORN_PENDANT, 1);
 		has(InventoryID.BANK, SEED, 40);
-		assertEquals("digsite pendant (5): With you, spade: Tool leprechaun, 3 mahogany saplings: Seed vault?, ranarr seed: Bank, rake: Tool leprechaun", rows(false));
+		assertEquals("digsite pendant (4): With you, spade: Tool leprechaun, 3 mahogany saplings: Seed vault?, ranarr seed: Bank, rake: Tool leprechaun", rows(false));
 		assertEquals("Not in your bank, so look in the Farming Guild's vault: 3 mahogany saplings", bag.fetch());
 		assertEquals("Bank first: take ranarr seed", bag.bank());
 		assertEquals(Arrays.asList("Mahogany sapling", "Ranarr seed"), bag.missing());
@@ -89,6 +89,23 @@ public class RunBagTest
 		containers.get(InventoryID.SEED_VAULT).clear();
 		assertEquals("Not found", bag(false, 2));
 		assertNull(bag.fetch());
+	}
+
+	@Test
+	public void aUsedPendantIsNamedWhereverItIs()
+	{
+		pack(thing(PENDANT, 1));
+		has(InventoryID.BANK, WORN_PENDANT, 1);
+		assertEquals("digsite pendant (4): Bank", rows(false));
+		assertEquals("Bank first: take digsite pendant (4)", bag.bank());
+		assertEquals(WORN_PENDANT, bag.rows().get(0).item);
+		has(InventoryID.BANK, PENDANT, 1);
+		assertEquals("digsite pendant (5): Bank", rows(false));
+		has(InventoryID.WORN, WORN_PENDANT, 1);
+		assertEquals("digsite pendant (4): With you", rows(false));
+		containers.clear();
+		has(InventoryID.BANK, SPADE, 1);
+		assertEquals("digsite pendant (5): Not found", rows(false));
 	}
 
 	private String bag(boolean begun, int row)

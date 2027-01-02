@@ -25,7 +25,6 @@ import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.api.widgets.WidgetItem;
 import net.runelite.client.game.ItemManager;
-import net.runelite.client.game.ItemVariationMapping;
 import net.runelite.client.ui.FontManager;
 import net.runelite.client.ui.overlay.WidgetItemOverlay;
 import net.runelite.client.util.AsyncBufferedImage;
@@ -45,8 +44,10 @@ class BankOverlay extends WidgetItemOverlay
 	private static final Stroke TICK = new BasicStroke(3, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND), TICK_EDGE = new BasicStroke(5, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
 	/* Where the website's tab has the pouch's runes, and the first row that can hold the reminders. */
 	private static final int[] POUCH = {40, 41, 42, 48, 49, 50};
+	/* Its row for the runes that don't fit in the pouch. */
+	private static final int LOOSE = 56;
 	private static final int ROW = 8, REMINDERS = 64;
-	private static final String IN_POUCH = "In your rune pouch", IF_NEEDED = "Only if you need them";
+	private static final String IN_POUCH = "In your rune pouch", IN_BAG = "In your bag, as the pouch is full", IF_NEEDED = "Only if you need them";
 	/* Between one bank square and the next. */
 	private static final int ACROSS = 48, DOWN = 36;
 
@@ -66,17 +67,19 @@ class BankOverlay extends WidgetItemOverlay
 
 	private final Client client;
 	private final ItemManager itemManager;
+	private final ItemVersions versions;
 	private List<RunBag.Row> rows = Collections.emptyList();
-	/* Every version of each thing to bring. */
+	/* Every version that does for each thing to bring. */
 	private final Map<Integer, RunBag.Row> byItem = new HashMap<>();
 	private final Map<String, BufferedImage> pictures = new HashMap<>();
 	Map<Widget, Mark> marks = Collections.emptyMap();
 
 	@Inject
-	BankOverlay(Client client, ItemManager itemManager)
+	BankOverlay(Client client, ItemManager itemManager, ItemVersions versions)
 	{
 		this.client = client;
 		this.itemManager = itemManager;
+		this.versions = versions;
 		showOnBank();
 		showOnInterfaces(InterfaceID.SEED_VAULT);
 	}
@@ -100,7 +103,10 @@ class BankOverlay extends WidgetItemOverlay
 		Map<Widget, Mark> out = new HashMap<>();
 		Map<RunBag.Row, List<Widget>> bank = squares(InterfaceID.Bankmain.ITEMS);
 		bank.forEach((r, at) -> mark(out, r, at));
-		heading(out, bank, RunBag.Kind.RUNE);
+		if (heading(out, bank, RunBag.Kind.RUNE))
+		{
+			bank.values().stream().map(at -> at.get(0)).filter(w -> w.getIndex() == LOOSE).findFirst().ifPresent(w -> say(out, w, IN_BAG, 0, -5));
+		}
 		heading(out, bank, RunBag.Kind.REMINDER);
 		squares(InterfaceID.SeedVault.OBJ_LIST).forEach((r, at) -> {
 			if (r.fetch > 0)
@@ -187,25 +193,31 @@ class BankOverlay extends WidgetItemOverlay
 	}
 
 	/* Only in the website's own tab, where these things have a place of their own. */
-	private void heading(Map<Widget, Mark> out, Map<RunBag.Row, List<Widget>> bank, RunBag.Kind kind)
+	private boolean heading(Map<Widget, Mark> out, Map<RunBag.Row, List<Widget>> bank, RunBag.Kind kind)
 	{
 		List<Widget> at = rows.stream().filter(r -> r.kind == kind).map(r -> bank.getOrDefault(r, Collections.emptyList()).stream().findFirst().orElse(null)).collect(Collectors.toList());
 		if (at.isEmpty() || at.contains(null))
 		{
-			return;
+			return false;
 		}
 		boolean runes = kind == RunBag.Kind.RUNE;
 		int first = at.get(0).getIndex();
 		if (runes ? at.size() > POUCH.length || !IntStream.range(0, at.size()).allMatch(i -> at.get(i).getIndex() == POUCH[i])
 			: first < REMINDERS || first % ROW != 0 || !IntStream.range(0, at.size()).allMatch(i -> at.get(i).getIndex() == first + i))
 		{
-			return;
+			return false;
 		}
-		Mark m = out.computeIfAbsent(at.get(0), w -> new Mark(w.getItemId(), "", null, false));
-		m.heading = runes ? IN_POUCH : IF_NEEDED;
 		// Under the runes, beside a fourth; and over the reminders, where a row is free.
-		m.headX = runes ? Math.max(0, at.size() - 3) * ACROSS : 0;
-		m.headY = runes ? DOWN + 14 : -6;
+		say(out, at.get(0), runes ? IN_POUCH : IF_NEEDED, runes ? Math.max(0, at.size() - 3) * ACROSS : 0, runes ? DOWN + 12 : -6);
+		return true;
+	}
+
+	private static void say(Map<Widget, Mark> out, Widget at, String heading, int x, int y)
+	{
+		Mark m = out.computeIfAbsent(at, w -> new Mark(w.getItemId(), "", null, false));
+		m.heading = heading;
+		m.headX = x;
+		m.headY = y;
 	}
 
 	/* The item's own shape in a colour, with its edge. */
@@ -243,7 +255,7 @@ class BankOverlay extends WidgetItemOverlay
 
 	Collection<Integer> versions(int item)
 	{
-		return ItemVariationMapping.getVariations(ItemVariationMapping.map(item));
+		return versions.of(item);
 	}
 
 	@Override

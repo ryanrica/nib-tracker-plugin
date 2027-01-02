@@ -28,7 +28,6 @@ import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.events.PluginMessage;
 import net.runelite.client.game.ItemManager;
-import net.runelite.client.game.ItemVariationMapping;
 import net.runelite.client.plugins.PluginManager;
 import net.runelite.client.ui.overlay.worldmap.WorldMapPoint;
 import net.runelite.client.ui.overlay.worldmap.WorldMapPointManager;
@@ -83,6 +82,7 @@ class SentRoute
 	private final RouteScreenOverlay screens;
 	private final BankOverlay banks;
 	private final NibTrackerConfig config;
+	private final ItemVersions versions;
 
 	private WorldPoint to;
 	private RouteSteps steps;
@@ -130,7 +130,7 @@ class SentRoute
 		}
 		Stream<RunBag.Pack> all = packs.isEmpty() ? Stream.of(RunBag.pack(cells, this::itemName)) : packs.stream();
 		bags = all.filter(p -> !p.things.isEmpty() && !run.begun(p.parts))
-			.map(p -> new RunBag(p, this::itemName, i -> ItemVariationMapping.getVariations(ItemVariationMapping.map(i)))).collect(Collectors.toList());
+			.map(p -> new RunBag(p, this::itemName, versions::of)).collect(Collectors.toList());
 		int turn = run.turn();
 		look();
 		afterRun(turn);

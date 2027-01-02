@@ -116,7 +116,7 @@ class RunBag
 	/* The parts of the run it's for; none for all of it. */
 	final List<String> parts;
 	private final List<Need> needs;
-	/* An item and the others that do for it: its charges and doses. */
+	/* An item and the others that do for it, by the charges and doses they have left. */
 	private final IntFunction<Collection<Integer>> versions;
 	private final IntFunction<String> name;
 	private List<Row> rows = Collections.emptyList();
@@ -170,22 +170,25 @@ class RunBag
 		boolean tool = TOOLS.contains(n.name), seeds = PLANTED.matcher(n.name).matches();
 		if (left == 0 || n.of.kind == Kind.REMINDER)
 		{
-			return row(n, left == 0 ? Where.WITH_YOU : tool ? Where.LEPRECHAUN : Where.OPTIONAL, 0, 0, 0);
+			return row(n, containers, left == 0 ? Where.WITH_YOU : tool ? Where.LEPRECHAUN : Where.OPTIONAL, 0, 0, 0);
 		}
 		int vault = seeds ? (int) Math.min(left, in(containers, InventoryID.SEED_VAULT, n)) : 0;
 		if (!containers.containsKey(InventoryID.BANK))
 		{
-			return tool ? row(n, Where.LEPRECHAUN, 0, 0, 0) : vault == left ? row(n, Where.VAULT, 0, left, 0) : row(n, Where.BANK, left, 0, 0);
+			return tool ? row(n, containers, Where.LEPRECHAUN, 0, 0, 0) : vault == left ? row(n, containers, Where.VAULT, 0, left, 0) : row(n, containers, Where.BANK, left, 0, 0);
 		}
 		int take = (int) Math.min(left, in(containers, InventoryID.BANK, n)), rest = left - take;
 		int fetch = vaultSeen ? Math.min(rest, vault) : seeds && guild ? rest : 0;
 		Where where = take > 0 ? Where.BANK : tool ? Where.LEPRECHAUN : fetch == 0 ? Where.NOWHERE : vaultSeen ? Where.VAULT : Where.MAYBE_VAULT;
-		return row(n, where, take, fetch, tool ? 0 : rest - fetch);
+		return row(n, containers, where, take, fetch, tool ? 0 : rest - fetch);
 	}
 
-	private static Row row(Need n, Where where, int take, int fetch, int lost)
+	/* Named as the version the player has there: a digsite pendant (4) once the (5) the website knew of has been used. */
+	private Row row(Need n, Map<Integer, Map<Integer, Long>> containers, Where where, int take, int fetch, int lost)
 	{
-		return new Row(n.of.item, n.name, n.of.kind, n.of.count, where, take, fetch, lost);
+		Stream<Integer> at = where == Where.WITH_YOU ? Stream.of(InventoryID.INV, InventoryID.WORN) : Stream.of(InventoryID.BANK);
+		int item = at.map(c -> containers.getOrDefault(c, Collections.emptyMap())).flatMap(has -> versions.apply(n.of.item).stream().filter(v -> has.getOrDefault(v, 0L) > 0)).findFirst().orElse(n.of.item);
+		return new Row(item, item == n.of.item ? n.name : name.apply(item), n.of.kind, n.of.count, where, take, fetch, lost);
 	}
 
 	private long in(Map<Integer, Map<Integer, Long>> containers, int id, Need n)

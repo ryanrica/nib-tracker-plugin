@@ -90,6 +90,13 @@ public class SentRouteTest
 		{
 			return steps;
 		}
+	}, new ItemVersions(null)
+	{
+		@Override
+		String name(int item)
+		{
+			return "Item " + item;
+		}
 	})
 	{
 		@Override

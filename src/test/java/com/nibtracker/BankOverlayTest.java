@@ -34,7 +34,7 @@ public class BankOverlayTest
 	private final Map<Integer, Widget> widgets = new HashMap<>();
 	private int drawn;
 	private final BankOverlay overlay = new BankOverlay((Client) Proxy.newProxyInstance(getClass().getClassLoader(), new Class[]{Client.class},
-		(p, m, args) -> widgets.get((Integer) args[0])), null)
+		(p, m, args) -> widgets.get((Integer) args[0])), null, null)
 	{
 		@Override
 		AsyncBufferedImage sprite(int item, int many)
@@ -155,6 +155,18 @@ public class BankOverlayTest
 		open(InterfaceID.Bankmain.ITEMS, widget(3, LAW, 900), widget(90, AIR, 900), widget(7, RAKE, 1), widget(65, HOPS, 50));
 		overlay.look(rows);
 		assertEquals("3 Take 5, 90 ticked", marks());
+	}
+
+	@Test
+	public void headsTheRunesThatDoNotFitInThePouch()
+	{
+		List<RunBag.Row> rows = Arrays.asList(row(LAW, RunBag.Kind.RUNE, 5, RunBag.Where.BANK, 5, 0, 0), take(AIR, 15, 15), take(SPADE, 1, 1));
+		open(InterfaceID.Bankmain.ITEMS, widget(4, SPADE, 1), widget(40, LAW, 900), widget(56, AIR, 900));
+		overlay.look(rows);
+		assertEquals("4 Take, 40 Take 5 (In your rune pouch), 56 Take 15 (In your bag, as the pouch is full)", marks());
+		open(InterfaceID.Bankmain.ITEMS, widget(4, SPADE, 1), widget(39, LAW, 900), widget(56, AIR, 900));
+		overlay.look(rows);
+		assertEquals("Only in the website's tab.", "4 Take, 39 Take 5, 56 Take 15", marks());
 	}
 
 	@Test
